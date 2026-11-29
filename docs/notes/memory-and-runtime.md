@@ -63,6 +63,18 @@ request events identify `response_admission_reason` (`total`, `anonymous`, `expe
 can be delayed by an event-loop stall. Monitor these rejections together with health, anonymous
 memory, host PSI and response stages before considering a capacity adjustment.
 
+Rejections also emit `response_admission_saturation` directly through the application logger,
+at most once per 30 seconds per worker. Unlike ordinary completion events, this covers rejected
+image/public requests. It snapshots **occupants**, not just the rejected route: fixed route-group
+counts (total, anonymous, expensive) and the oldest admitted age in milliseconds. Only admitted
+slots are retained, bounded by the configured cap, and are removed in the same `finally` as the
+admission counters. No paths, queries, image sources, identities or cookie values are retained.
+`anonymous` still means absence of a nonempty Cookie, not a verified login state. The snapshot
+captures preparation ownership, not streaming body delivery, and ages are elapsed waits, not CPU
+time. The event's cumulative counters reveal rejections suppressed by the diagnostic rate limit;
+one snapshot cannot describe every occupant change during a burst. Use this evidence to distinguish
+image/upstream waits from HTML/XRPC preparation before changing resource isolation or deadlines.
+
 ## Local instrumentation
 
 - Response timings distinguish `response_prepare` (downstream route work, JSX serialization and

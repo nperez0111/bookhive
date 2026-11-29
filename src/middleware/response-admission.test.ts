@@ -1,7 +1,84 @@
 import { expect, test } from "bun:test";
 import { Hono } from "hono";
+import pino from "pino";
 import type { AppEnv } from "../context";
 import { createResponseAdmission } from "./response-admission";
+
+test("mixed image waits identify occupants, throttle diagnostics and retain slots through downstream work", async () => {
+  let time = 0;
+  const admission = createResponseAdmission(4, () => time);
+  const events: Array<Record<string, unknown>> = [];
+  const logger = pino(
+    { base: null, timestamp: false },
+    {
+      write: (line: string) => {
+        events.push(JSON.parse(line));
+      },
+    },
+  );
+  const app = new Hono<AppEnv>();
+  app.use(async (c, next) => {
+    c.set("appLogger", logger);
+    await next();
+  });
+  app.use(admission.middleware);
+  const releases: Array<() => void> = [];
+  // Model preparation still waiting after the handler has produced its response,
+  // as happens with downstream cache extraction/ETag/compression middleware.
+  app.use(async (_, next) => {
+    await next();
+    await new Promise<void>((resolve) => releases.push(resolve));
+  });
+  app.all("*", (c) => c.text("ready"));
+  const pending = [
+    "/images/private-source?token=secret",
+    "/images/another-source",
+    "/books/private-title",
+  ].map((path) => Promise.resolve(app.request(path)));
+  await Bun.sleep(0);
+  try {
+    time = 1200;
+    expect((await app.request("/profile/private-actor?secret=yes")).status).toBe(503);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      msg: "response_admission_saturation",
+      reason: "anonymous",
+      rejected_group: "profile",
+      active: 3,
+      occupants: {
+        images: { active: 2, anonymous: 2, expensive: 0, oldest_ms: 1200 },
+        books: { active: 1, anonymous: 1, expensive: 0, oldest_ms: 1200 },
+      },
+    });
+    for (let i = 0; i < 100; i++) expect((await app.request("/public/secret")).status).toBe(503);
+    expect(events).toHaveLength(1);
+    time += 30_000;
+    expect((await app.request("/images-not-a-group/secret")).status).toBe(503);
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({ rejected_group: "other", rejected: 102 });
+    const serialized = JSON.stringify(events);
+    for (const secret of ["private", "secret", "token", "source", "actor"]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(admission.getStats().active).toBe(3);
+  } finally {
+    for (const release of releases.splice(0)) release();
+    await Promise.all(pending);
+  }
+  expect(admission.getStats().active).toBe(0);
+  time += 30_000;
+  const recovered = app.request("/explore");
+  await Bun.sleep(0);
+  // limit=4 allows one expensive anonymous request.
+  expect((await app.request("/search")).status).toBe(503);
+  expect(events[2]).toMatchObject({
+    reason: "expensive_anonymous",
+    occupants: { explore: { active: 1, oldest_ms: 0 } },
+  });
+  expect(Object.keys(events[2]!["occupants"] as object)).toEqual(["explore"]);
+  releases[0]!();
+  await recovered;
+});
 
 test("expensive bursts leave cheap-read capacity and cookie requests have reserved headroom", async () => {
   const admission = createResponseAdmission(32);

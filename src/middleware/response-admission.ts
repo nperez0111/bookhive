@@ -13,7 +13,26 @@ const EXCLUDED = [
   "/xrpc/buzz.bookhive.getPersonalBookCover",
 ];
 
-export function createResponseAdmission(limit: number) {
+// Fixed labels only: never retain a URL, actor, query, cookie or image source.
+function routeGroup(path: string) {
+  for (const group of [
+    "images",
+    "public",
+    "profile",
+    "og",
+    "explore",
+    "search",
+    "books",
+    "authors",
+    "shelves",
+  ]) {
+    if (path === `/${group}` || path.startsWith(`/${group}/`)) return group;
+  }
+  if (path.startsWith("/xrpc/")) return "xrpc";
+  return "other";
+}
+
+export function createResponseAdmission(limit: number, now = () => performance.now()) {
   if (!Number.isSafeInteger(limit) || limit < 1) {
     throw new RangeError("RESPONSE_PREPARATION_CONCURRENCY must be a positive integer");
   }
@@ -26,6 +45,13 @@ export function createResponseAdmission(limit: number) {
   const expensiveLimit = Math.max(1, Math.floor(limit / 2));
   const expensiveAnonymousLimit = Math.max(1, Math.floor(expensiveLimit * 0.75));
   const rejectedByReason = { total: 0, anonymous: 0, expensive: 0, expensive_anonymous: 0 };
+  const occupants = new Set<{
+    group: string;
+    anonymous: boolean;
+    expensive: boolean;
+    started: number;
+  }>();
+  let lastDiagnosticAt = -Infinity;
   const middleware: MiddlewareHandler<AppEnv> = async (c, next) => {
     if (
       !["GET", "HEAD"].includes(c.req.method) ||
@@ -64,11 +90,52 @@ export function createResponseAdmission(limit: number) {
         response_admission: "rejected",
         response_admission_reason: reason,
       });
+      const logger = c.get("appLogger");
+      const time = now();
+      // A separate event is necessary: normal completion logs omit images/public.
+      // Snapshot only on rejection, at most once per 30 seconds per worker.
+      if (logger && time - lastDiagnosticAt >= 30_000) {
+        lastDiagnosticAt = time;
+        const groups: Record<
+          string,
+          { active: number; anonymous: number; expensive: number; oldest_ms: number }
+        > = {};
+        for (const occupant of occupants) {
+          const group = (groups[occupant.group] ??= {
+            active: 0,
+            anonymous: 0,
+            expensive: 0,
+            oldest_ms: 0,
+          });
+          group.active++;
+          if (occupant.anonymous) group.anonymous++;
+          if (occupant.expensive) group.expensive++;
+          group.oldest_ms = Math.max(group.oldest_ms, Math.floor(time - occupant.started));
+        }
+        logger.warn({
+          msg: "response_admission_saturation",
+          reason,
+          rejected_group: routeGroup(path),
+          active,
+          anonymousActive,
+          expensiveActive,
+          expensiveAnonymousActive,
+          limit,
+          anonymousLimit,
+          expensiveLimit,
+          expensiveAnonymousLimit,
+          rejected,
+          rejectedByReason: { ...rejectedByReason },
+          occupants: groups,
+        });
+      }
       c.header("Cache-Control", "private, no-store");
       c.header("Retry-After", "5");
       return c.text("Service busy. Please retry shortly.", 503);
     }
     active++;
+    const occupant = { group: routeGroup(path), anonymous, expensive, started: now() };
+    occupants.add(occupant);
     if (anonymous) anonymousActive++;
     if (expensive) {
       expensiveActive++;
@@ -79,6 +146,7 @@ export function createResponseAdmission(limit: number) {
       // compression setup. No timeout may release a slot while that work still runs.
       await next();
     } finally {
+      occupants.delete(occupant);
       active--;
       if (anonymous) anonymousActive--;
       if (expensive) {
