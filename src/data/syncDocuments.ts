@@ -58,6 +58,7 @@ export type SyncDocumentView = {
   /** Null when the user dismissed the match, so no client resolves `bk_none`. */
   hiveId: string | null;
   bookTitle: string | null;
+  bookAuthors: string | null;
   dismissed: boolean;
   /**
    * True when the user actually tracks the linked book. Auto-matching links the
@@ -78,6 +79,7 @@ function toView(row: {
   updatedAt: string;
   hiveId: string | null;
   bookTitle?: string | null;
+  bookAuthors?: string | null;
   tracked?: unknown;
   hasFile?: unknown;
 }): SyncDocumentView {
@@ -96,6 +98,7 @@ function toView(row: {
     updatedAt: row.updatedAt,
     hiveId: dismissed ? null : row.hiveId,
     bookTitle: dismissed ? null : (row.bookTitle ?? null),
+    bookAuthors: dismissed ? null : (row.bookAuthors ?? null),
     dismissed,
     tracked: !dismissed && Boolean(row.tracked),
     hasFile: Boolean(row.hasFile),
@@ -121,6 +124,7 @@ export async function listSyncDocuments({
       "sync_document.updatedAt as updatedAt",
       "sync_document.hiveId as hiveId",
       "hive_book.title as bookTitle",
+      "hive_book.authors as bookAuthors",
     ])
     // A document we hold the file for is the same book: the library grid
     // renders it, so the sync sections must not claim it too. EXISTS rather
@@ -179,6 +183,7 @@ export async function getSyncDocument({
       "sync_document.updatedAt as updatedAt",
       "sync_document.hiveId as hiveId",
       "hive_book.title as bookTitle",
+      "hive_book.authors as bookAuthors",
     ])
     .select((eb) =>
       eb

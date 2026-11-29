@@ -1,7 +1,15 @@
 import { useState, type FC } from "hono/jsx/dom";
 
+import { displayAuthors } from "../../../core/authors";
 import { AnchoredMenu, MenuConfirm, MenuItem } from "./AnchoredMenu";
-import { syncDocMeta, syncDocName, toPercent, type SyncDoc } from "./types";
+import {
+  syncDocMeta,
+  syncDocName,
+  toPercent,
+  type SyncBookChoice,
+  type SyncDoc,
+  type SyncLinkAttempt,
+} from "./types";
 
 /** Slim progress bar shared by both sync document sections. */
 const MiniProgress: FC<{ percentage: number }> = ({ percentage }) => {
@@ -16,32 +24,85 @@ const MiniProgress: FC<{ percentage: number }> = ({ percentage }) => {
   );
 };
 
+type SaveLink = (document: string, choice: SyncBookChoice) => Promise<void>;
+
+const LinkFailure: FC<{ choice: SyncBookChoice; onRetry: () => void }> = ({ choice, onRetry }) => (
+  <div class="flex w-full flex-wrap items-center gap-x-2 text-sm">
+    <p role="alert" class="text-destructive">
+      Couldn't save the link to {choice.bookTitle}.
+    </p>
+    <button type="button" class="btn btn-ghost btn-sm min-h-10" onClick={onRetry}>
+      Retry
+    </button>
+  </div>
+);
+
 /** One decision row shared by the two prompt sections above the grid. */
 const PromptRow: FC<{
   doc: SyncDoc;
-  action: { label: string; onClick: (doc: SyncDoc) => void };
+  action?: { label: string; onClick: (doc: SyncDoc) => void };
+  match?: boolean;
+  attempt?: SyncLinkAttempt | undefined;
+  onSave: SaveLink;
+  onChoose?: (doc: SyncDoc) => void;
   onDismiss?: (document: string) => void;
-}> = ({ doc, action, onDismiss }) => (
+}> = ({ doc, action, match, attempt, onSave, onChoose, onDismiss }) => (
   <li class="flex flex-wrap items-center gap-3 py-2.5">
-    <div class="min-w-0 flex-1">
+    <div class="min-w-0 grow basis-48">
       <p class="truncate text-sm font-medium text-foreground">{syncDocName(doc)}</p>
       <p class="mt-0.5 truncate text-xs text-muted-foreground">{syncDocMeta(doc)}</p>
       <MiniProgress percentage={doc.percentage} />
+      {match && (
+        <p class="mt-2 text-sm wrap-break-word">
+          {doc.bookTitle ? (
+            <>
+              Matched to: <strong>{doc.bookTitle}</strong>
+              {doc.bookAuthors && ` by ${displayAuthors(doc.bookAuthors)}`}
+            </>
+          ) : (
+            "The matched title is no longer available."
+          )}
+        </p>
+      )}
     </div>
-    <div class="flex shrink-0 items-center gap-2">
-      <button type="button" class="btn btn-sm min-h-10" onClick={() => action.onClick(doc)}>
-        {action.label}
-      </button>
+    <div class="flex flex-wrap items-center gap-2">
+      {action && (
+        <button
+          type="button"
+          class="btn btn-sm min-h-10"
+          disabled={attempt?.state === "pending"}
+          onClick={() => action.onClick(doc)}
+        >
+          {attempt?.state === "pending" ? (match ? "Adding…" : "Linking…") : action.label}
+        </button>
+      )}
+      {onChoose && (
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm min-h-10"
+          disabled={attempt?.state === "pending"}
+          onClick={() => onChoose(doc)}
+        >
+          Choose a different book
+        </button>
+      )}
       {onDismiss && (
         <button
           type="button"
           class="btn btn-ghost btn-sm min-h-10"
+          disabled={attempt?.state === "pending"}
           onClick={() => onDismiss(doc.document)}
         >
           Not on BookHive
         </button>
       )}
     </div>
+    {attempt?.state === "failed" && (
+      <LinkFailure
+        choice={attempt.choice}
+        onRetry={() => void onSave(doc.document, attempt.choice)}
+      />
+    )}
   </li>
 );
 
@@ -52,8 +113,10 @@ const PromptRow: FC<{
  */
 export const UnaddedBooks: FC<{
   docs: SyncDoc[];
-  onAdd: (doc: SyncDoc) => void;
-}> = ({ docs, onAdd }) => {
+  attempts: Record<string, SyncLinkAttempt>;
+  onSave: SaveLink;
+  onChoose: (doc: SyncDoc) => void;
+}> = ({ docs, attempts, onSave, onChoose }) => {
   if (docs.length === 0) return null;
 
   return (
@@ -64,17 +127,30 @@ export const UnaddedBooks: FC<{
           : `${docs.length} books from your e-reader aren't in your library`}
       </h2>
       <p class="mt-1 text-xs text-muted-foreground">
-        We matched these, but they aren't in your library yet. Add a book to keep the progress your
-        e-reader already reported.
+        We found these titles in BookHive. Add them to My Books to keep your synced reading
+        progress.
       </p>
       <ul class="divide-border mt-3 divide-y">
-        {docs.map((doc) => (
-          <PromptRow
-            key={doc.document}
-            doc={doc}
-            action={{ label: "Add to library", onClick: onAdd }}
-          />
-        ))}
+        {docs.map((doc) => {
+          const { hiveId, bookTitle } = doc;
+          return (
+            <PromptRow
+              key={doc.document}
+              doc={doc}
+              match
+              attempt={attempts[doc.document]}
+              onSave={onSave}
+              onChoose={onChoose}
+              {...(hiveId &&
+                bookTitle && {
+                  action: {
+                    label: "Add to My Books",
+                    onClick: () => void onSave(doc.document, { hiveId, bookTitle }),
+                  },
+                })}
+            />
+          );
+        })}
       </ul>
     </div>
   );
@@ -86,9 +162,11 @@ export const UnaddedBooks: FC<{
  */
 export const UnlinkedBooks: FC<{
   docs: SyncDoc[];
+  attempts: Record<string, SyncLinkAttempt>;
+  onSave: SaveLink;
   onLink: (doc: SyncDoc) => void;
   onDismiss: (document: string) => void;
-}> = ({ docs, onLink, onDismiss }) => {
+}> = ({ docs, attempts, onSave, onLink, onDismiss }) => {
   if (docs.length === 0) return null;
 
   return (
@@ -107,6 +185,8 @@ export const UnlinkedBooks: FC<{
           <PromptRow
             key={doc.document}
             doc={doc}
+            attempt={attempts[doc.document]}
+            onSave={onSave}
             action={{ label: "Link to book", onClick: onLink }}
             onDismiss={onDismiss}
           />
@@ -119,10 +199,12 @@ export const UnlinkedBooks: FC<{
 /** One row of the "Also tracking" list, with inline renaming. */
 const TrackedRow: FC<{
   doc: SyncDoc;
+  attempt?: SyncLinkAttempt | undefined;
+  onSave: SaveLink;
   onLink: (doc: SyncDoc) => void;
   onRename: (document: string, title: string) => Promise<void>;
   onDelete: (document: string) => void;
-}> = ({ doc, onLink, onRename, onDelete }) => {
+}> = ({ doc, attempt, onSave, onLink, onRename, onDelete }) => {
   const [renaming, setRenaming] = useState(false);
   const [value, setValue] = useState(doc.title ?? "");
   const [busy, setBusy] = useState(false);
@@ -199,8 +281,13 @@ const TrackedRow: FC<{
         ) : (
           // No explicit undo: linking a dismissed document overwrites the
           // sentinel, which is the only correction that matters.
-          <button type="button" class="btn btn-ghost btn-sm min-h-10" onClick={() => onLink(doc)}>
-            Link to book
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm min-h-10"
+            disabled={attempt?.state === "pending"}
+            onClick={() => onLink(doc)}
+          >
+            {attempt?.state === "pending" ? "Linking…" : "Link to book"}
           </button>
         )}
 
@@ -218,6 +305,12 @@ const TrackedRow: FC<{
           />
         </AnchoredMenu>
       </div>
+      {attempt?.state === "failed" && (
+        <LinkFailure
+          choice={attempt.choice}
+          onRetry={() => void onSave(doc.document, attempt.choice)}
+        />
+      )}
     </li>
   );
 };
@@ -229,10 +322,12 @@ const TrackedRow: FC<{
  */
 export const AlsoTracking: FC<{
   docs: SyncDoc[];
+  attempts: Record<string, SyncLinkAttempt>;
+  onSave: SaveLink;
   onLink: (doc: SyncDoc) => void;
   onRename: (document: string, title: string) => Promise<void>;
   onDelete: (document: string) => void;
-}> = ({ docs, onLink, onRename, onDelete }) => {
+}> = ({ docs, attempts, onSave, onLink, onRename, onDelete }) => {
   if (docs.length === 0) return null;
 
   return (
@@ -250,6 +345,8 @@ export const AlsoTracking: FC<{
           <TrackedRow
             key={doc.document}
             doc={doc}
+            attempt={attempts[doc.document]}
+            onSave={onSave}
             onLink={onLink}
             onRename={onRename}
             onDelete={onDelete}

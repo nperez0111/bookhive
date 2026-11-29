@@ -71,7 +71,9 @@ form adapters can still redirect and the JSON adapters can report a rejected wri
   with a start date; Finished/Abandoned books keep their dates. A rounded percentage without exact
   counts cannot distinguish a nearly finished page count from actual completion. A matched but
   untracked book is not added automatically; the sync list's Add action runs
-  `POST /library/sync/link` with the stored progress and the same inference.
+  `POST /library/sync/link` with the stored progress and the same inference. A sync link doesn't
+  assert ownership: new entries use `owned: false` (the ebook may be borrowed), and existing
+  entries keep their ownership setting.
 - **The `book_lock` is enforced by the core, checked by the client.** `withBookLock`
   (`services/getBook.ts`) owns check-then-set-then-release and returns `{locked}` rather than
   throwing (adapters answer differently: an error page for the form, a JSON 429 for the API route).

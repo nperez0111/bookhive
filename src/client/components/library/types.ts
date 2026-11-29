@@ -47,12 +47,26 @@ export type SyncDoc = {
   updatedAt: string;
   hiveId: string | null;
   bookTitle: string | null;
+  bookAuthors: string | null;
   /** The user asserted this document has no BookHive counterpart. */
   dismissed: boolean;
   /** The linked book is in the user's library. Auto-match can link one without tracking it. */
   tracked: boolean;
   /** A file with the same content hash exists in the library, so the grid owns it. */
   hasFile: boolean;
+};
+
+export type SyncBookChoice = { hiveId: string; bookTitle: string };
+
+export type SyncLinkResult = SyncBookChoice & {
+  bookAuthors: string | null;
+  status: string | null;
+  added: boolean;
+};
+
+export type SyncLinkAttempt = {
+  choice: SyncBookChoice;
+  state: "pending" | "failed";
 };
 
 /**

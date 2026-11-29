@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type FC } from "hono/jsx/dom";
 
 import type { HiveBook } from "../../types";
+import { BOOK_STATUS, BOOK_STATUS_OPTIONS } from "../../constants";
 import { SearchPalette } from "./SearchPalette";
 import { PersonalBookCard } from "./library/PersonalBookCard";
 import { ShelfTabs } from "./library/ShelfTabs";
 import { AlsoTracking, UnaddedBooks, UnlinkedBooks } from "./library/SyncDocumentSections";
-import { partitionSyncDocs, type PersonalBook, type Shelf, type SyncDoc } from "./library/types";
+import {
+  partitionSyncDocs,
+  type PersonalBook,
+  type Shelf,
+  type SyncBookChoice,
+  type SyncDoc,
+  type SyncLinkAttempt,
+  type SyncLinkResult,
+} from "./library/types";
 import { formatBytes } from "../../lib/formatBytes";
 import { BookOpen } from "../../pages/components/icons";
 import { ProgressMeter } from "../../pages/components/ProgressMeter";
@@ -70,6 +79,9 @@ export const LibraryManager: FC = () => {
 
   const [activeShelfId, setActiveShelfId] = useState<number | null>(null);
   const [linkTarget, setLinkTarget] = useState<LinkTarget | null>(null);
+  const [linkAttempts, setLinkAttempts] = useState<Record<string, SyncLinkAttempt>>({});
+  const [linkResult, setLinkResult] = useState<SyncLinkResult | null>(null);
+  const linkingDocuments = useRef(new Set<string>());
   const openPaletteRef = useRef<((initialQuery?: string) => void) | null>(null);
 
   // ── Fetching ──
@@ -146,7 +158,7 @@ export const LibraryManager: FC = () => {
         return r.json();
       })
       .then((d: { documents: SyncDoc[] }) => setDocs(d.documents))
-      .catch(() => setDocs([]));
+      .catch(() => {}); // Keep the last known documents if a refresh fails.
   }, []);
 
   useEffect(() => {
@@ -222,41 +234,60 @@ export const LibraryManager: FC = () => {
     const target = linkTarget;
     setLinkTarget(null);
     if (!target) return;
+    if (target.kind === "document") {
+      await saveDocumentLink(target.document, { hiveId: hiveBook.id, bookTitle: hiveBook.title });
+      return;
+    }
 
     try {
-      if (target.kind === "book") {
-        const res = await postJson("/xrpc/buzz.bookhive.linkPersonalBook", {
-          contentHash: target.contentHash,
-          hiveId: hiveBook.id,
-        });
-        if (!res.ok) throw new Error("Failed");
-        // Re-fetch the linked catalogue fields while preserving the file's title/authors.
-        fetchBooks(activeShelfId);
-      } else {
-        const res = await postJson("/library/sync/link", {
-          document: target.document,
-          hiveId: hiveBook.id,
-        });
-        if (!res.ok) throw new Error("Failed");
-      }
+      const res = await postJson("/xrpc/buzz.bookhive.linkPersonalBook", {
+        contentHash: target.contentHash,
+        hiveId: hiveBook.id,
+      });
+      if (!res.ok) throw new Error("Failed");
+      // Re-fetch the linked catalogue fields while preserving the file's title/authors.
+      fetchBooks(activeShelfId);
       fetchDocs();
     } catch {
       // nothing changes; the row keeps its "Link to book" button
     }
   };
 
-  /** Auto-matched document whose book isn't in the library yet: add it with its stored progress. */
-  const handleAddDocument = async (doc: SyncDoc) => {
-    if (!doc.hiveId) return;
+  const saveDocumentLink = async (document: string, choice: SyncBookChoice) => {
+    if (linkingDocuments.current.has(document)) return;
+    linkingDocuments.current.add(document);
+    setLinkResult(null);
+    setLinkAttempts((previous) => ({ ...previous, [document]: { choice, state: "pending" } }));
     try {
       const res = await postJson("/library/sync/link", {
-        document: doc.document,
-        hiveId: doc.hiveId,
+        document,
+        hiveId: choice.hiveId,
       });
       if (!res.ok) throw new Error("Failed");
+      const result: SyncLinkResult = await res.json();
+      setDocs((previous) =>
+        previous.map((doc) =>
+          doc.document === document
+            ? {
+                ...doc,
+                hiveId: result.hiveId,
+                bookTitle: result.bookTitle,
+                bookAuthors: result.bookAuthors,
+                tracked: true,
+                dismissed: false,
+              }
+            : doc.hiveId === result.hiveId
+              ? { ...doc, tracked: true }
+              : doc,
+        ),
+      );
+      setLinkAttempts(({ [document]: _, ...remaining }) => remaining);
+      setLinkResult(result);
       fetchDocs();
     } catch {
-      // the row keeps its "Add to library" button
+      setLinkAttempts((previous) => ({ ...previous, [document]: { choice, state: "failed" } }));
+    } finally {
+      linkingDocuments.current.delete(document);
     }
   };
 
@@ -407,12 +438,37 @@ export const LibraryManager: FC = () => {
   const { unadded, unlinked, tracked: trackedDocs } = partitionSyncDocs(docs);
 
   const isEmptyGrid = !error && books !== null && books.length === 0;
+  const linkedStatus =
+    linkResult?.status === BOOK_STATUS.FINISHED
+      ? "Finished"
+      : BOOK_STATUS_OPTIONS.find(({ value }) => value === linkResult?.status)?.label;
 
   return (
     <div>
-      <UnaddedBooks docs={unadded} onAdd={(doc) => void handleAddDocument(doc)} />
+      <div role="status" aria-atomic="true">
+        {linkResult && (
+          <p class="mb-4 text-sm">
+            <a
+              class="inline-flex min-h-10 items-center underline"
+              href={`/books/${linkResult.hiveId}`}
+            >
+              {linkResult.bookTitle}
+            </a>{" "}
+            {linkResult.added ? "added to My Books" : "linked to your e-reader"}
+            {linkedStatus && ` · ${linkedStatus}`}
+          </p>
+        )}
+      </div>
+      <UnaddedBooks
+        docs={unadded}
+        attempts={linkAttempts}
+        onSave={saveDocumentLink}
+        onChoose={startLinkDoc}
+      />
       <UnlinkedBooks
         docs={unlinked}
+        attempts={linkAttempts}
+        onSave={saveDocumentLink}
         onLink={startLinkDoc}
         onDismiss={(document) => void dismissDocument(document)}
       />
@@ -491,6 +547,8 @@ export const LibraryManager: FC = () => {
 
       <AlsoTracking
         docs={trackedDocs}
+        attempts={linkAttempts}
+        onSave={saveDocumentLink}
         onLink={startLinkDoc}
         onRename={handleRenameDoc}
         onDelete={(document) => void handleDeleteDoc(document)}

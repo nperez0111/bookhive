@@ -13,6 +13,7 @@ function doc(overrides: Partial<SyncDoc>): SyncDoc {
     updatedAt: "2026-11-19T00:00:00.000Z",
     hiveId: null,
     bookTitle: null,
+    bookAuthors: null,
     dismissed: false,
     tracked: false,
     hasFile: false,
