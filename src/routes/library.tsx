@@ -10,13 +10,14 @@ import { LibraryPage } from "../pages/library";
 import { syncCredentialRoutes } from "./syncCredentials";
 import { bridgeProgressToUserBook } from "../data/syncBridge";
 import { toPercent } from "../core/bookProgress";
+import { asHiveId } from "../core/hiveId";
 import { updateBookRecord } from "../services/getBook";
 import { formatBytes } from "../lib/formatBytes";
 import { etagMatches, streamPersonalBook, MAX_PERSONAL_BOOK_BYTES } from "../data/personalLibrary";
 import { uploadPersonalBook } from "../services/uploadPersonalBook";
 import { NO_HIVE_MATCH } from "../data/syncMatching";
 import { listSyncDocuments } from "../data/syncDocuments";
-import type { HiveId, SyncProgressData } from "../types";
+import type { SyncProgressData } from "../types";
 import { jsonUnauthorized } from "./authResponse";
 import { Semaphore, SemaphoreFullError } from "../lib/semaphore";
 import {
@@ -324,15 +325,16 @@ app.get("/sync/documents", async (c) => {
     updatedAt: doc.updatedAt,
     hiveId: doc.hiveId,
     bookTitle: doc.bookTitle,
+    bookAuthors: doc.bookAuthors,
     dismissed: doc.dismissed,
+    tracked: doc.tracked,
     hasFile: doc.hasFile,
   }));
 
   return c.json({ documents });
 });
 
-// Manually links a synced document to a book, bridging its stored progress onto
-// user_book — mirrors what an exact auto-match would have done.
+// Confirms or corrects a match, adding the book with its stored progress if needed.
 app.post(
   "/sync/link",
   zValidator("json", z.object({ document: z.string().min(1), hiveId: z.string().min(1) })),
@@ -350,23 +352,18 @@ app.post(
       .executeTakeFirst();
     if (!row) return c.json({ error: "Document not found" }, 404);
 
+    const bookId = asHiveId(hiveId);
+    if (!bookId) return c.json({ error: "Book not found" }, 404);
     const book = await db
       .selectFrom("hive_book")
-      .select(["id", "title"])
-      .where("id", "=", hiveId as HiveId)
+      .select(["id", "title", "authors"])
+      .where("id", "=", bookId)
       .executeTakeFirst();
     if (!book) return c.json({ error: "Book not found" }, 404);
 
-    await db
-      .updateTable("sync_document")
-      .set({ hiveId: hiveId as HiveId })
-      .where("id", "=", row.id)
-      .execute();
-
     let percentage = 0;
     try {
-      // Device-controlled blob, so coerce: a NaN would fail record validation
-      // *after* the document link above has already committed.
+      // Device-controlled blob: a NaN would fail record validation.
       const parsed = Number((JSON.parse(row.progressData) as SyncProgressData).percentage);
       percentage = Number.isFinite(parsed) ? parsed : 0;
     } catch {
@@ -379,7 +376,7 @@ app.post(
       .selectFrom("user_book")
       .select("uri")
       .where("userDid", "=", agent.did)
-      .where("hiveId", "=", hiveId as HiveId)
+      .where("hiveId", "=", book.id)
       .executeTakeFirst();
 
     if (!existingUserBook) {
@@ -389,21 +386,44 @@ app.post(
       await updateBookRecord({
         ctx,
         agent,
-        hiveId: hiveId as HiveId,
+        hiveId: book.id,
         updates: {
           bookProgress: { percent, updatedAt: new Date().toISOString() },
-          owned: true,
+          // Reading a file does not imply ownership (e.g. a borrowed ebook).
+          owned: false,
         },
       });
       // updateBookRecord wrote to PDS + local DB, so bridge is already done
-    } else {
-      await bridgeProgressToUserBook(db, agent.did, hiveId as HiveId, percentage, {
+    }
+
+    // Don't change the match if adding the chosen book failed.
+    await db
+      .updateTable("sync_document")
+      .set({ hiveId: book.id })
+      .where("id", "=", row.id)
+      .execute();
+
+    if (existingUserBook) {
+      await bridgeProgressToUserBook(db, agent.did, book.id, percentage, {
         id: row.id,
         progressData: row.progressData,
       });
     }
 
-    return c.json({ hiveId: book.id, bookTitle: book.title });
+    const trackedBook = await db
+      .selectFrom("user_book")
+      .select("status")
+      .where("userDid", "=", agent.did)
+      .where("hiveId", "=", book.id)
+      .executeTakeFirst();
+
+    return c.json({
+      hiveId: book.id,
+      bookTitle: book.title,
+      bookAuthors: book.authors,
+      status: trackedBook?.status ?? null,
+      added: !existingUserBook,
+    });
   },
 );
 

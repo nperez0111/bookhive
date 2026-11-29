@@ -115,7 +115,9 @@ type DocumentPayload = {
   title: string | null;
   hiveId: string | null;
   bookTitle: string | null;
+  bookAuthors: string | null;
   dismissed: boolean;
+  tracked: boolean;
   hasFile: boolean;
   percentage: number;
   device: string | null;
@@ -216,6 +218,40 @@ describe("GET /library/sync/documents", () => {
     expect(doc?.hasFile).toBe(false);
   });
 
+  it("does not mark an auto-matched document as tracked until the book is in the library", async () => {
+    await seedHiveBook(db, "bk_matched" as HiveId);
+    await seedSyncDocument(db, { documentHash: "hash-matched", hiveId: "bk_matched" as HiveId });
+
+    const [doc] = await getDocuments(app);
+    expect(doc?.hiveId).toBe("bk_matched");
+    expect(doc?.bookTitle).toBe("A Synced Book");
+    expect(doc?.bookAuthors).toBe("An Author");
+    expect(doc?.tracked).toBe(false);
+  });
+
+  it("reports tracked once the linked book is in the user's library", async () => {
+    await seedHiveBook(db, "bk_matched" as HiveId);
+    await seedSyncDocument(db, { documentHash: "hash-matched", hiveId: "bk_matched" as HiveId });
+    await db
+      .insertInto("user_book")
+      .values({
+        uri: `at://${DID}/buzz.bookhive.book/tracked`,
+        cid: "cid",
+        userDid: DID,
+        hiveId: "bk_matched" as HiveId,
+        title: "A Synced Book",
+        authors: "An Author",
+        status: WANTTOREAD,
+        owned: 0,
+        createdAt: now,
+        indexedAt: now,
+      })
+      .execute();
+
+    const [doc] = await getDocuments(app);
+    expect(doc?.tracked).toBe(true);
+  });
+
   it("surfaces the sentinel as dismissed with a null hiveId", async () => {
     await seedSyncDocument(db, { documentHash: "hash-dismissed", hiveId: NO_HIVE_MATCH });
 
@@ -265,12 +301,13 @@ type WrittenBook = {
 };
 
 /** The one PDS call the link route makes when it creates a book: `createRecord`. */
-function fakePdsAgent() {
+function fakePdsAgent({ fail = false } = {}) {
   const recorded: WrittenBook[] = [];
   const agent = {
     did: DID,
     async post(name: string, opts: { input?: { record?: WrittenBook } } = {}) {
       if (name !== "com.atproto.repo.createRecord") throw new Error(`unexpected post ${name}`);
+      if (fail) throw new Error("PDS unavailable");
       recorded.push(opts.input?.record ?? {});
       return {
         ok: true as const,
@@ -342,16 +379,42 @@ describe("POST /library/sync/link", () => {
 
     const res = await link("hash-done");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ hiveId: HIVE_ID, bookTitle: "A Synced Book" });
+    expect(await res.json()).toEqual({
+      hiveId: HIVE_ID,
+      bookTitle: "A Synced Book",
+      bookAuthors: "An Author",
+      status: FINISHED,
+      added: true,
+    });
 
     const book = await userBook();
     expect(book?.status).toBe(FINISHED);
     expect(JSON.parse(book?.bookProgress ?? "{}").percent).toBe(100);
     expect(book?.finishedAt).toBeTruthy();
-    expect(book?.owned).toBe(1);
+    expect(book?.owned).toBe(0);
     // The PDS record carries the same status.
     expect(recorded).toHaveLength(1);
     expect(recorded[0]?.status).toBe(FINISHED);
+    expect(recorded[0]?.owned).toBe(false);
+  });
+
+  it("keeps the original match if adding a replacement fails and can retry the same choice", async () => {
+    const originalId = "bk_original" as HiveId;
+    await seedHiveBook(db, originalId);
+    await seedSyncDocument(db, { documentHash: "hash-correct", hiveId: originalId, percentage: 1 });
+    const failingApp = createApp(db, DID, fakePdsAgent({ fail: true }).agent);
+    const res = await failingApp.request("/library/sync/link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ document: "hash-correct", hiveId: HIVE_ID }),
+    });
+    expect(res.status).toBe(500);
+    expect((await getDocuments(app))[0]?.hiveId).toBe(originalId);
+    expect(await userBook()).toBeUndefined();
+
+    expect((await link("hash-correct")).status).toBe(200);
+    expect((await getDocuments(app))[0]?.hiveId).toBe(HIVE_ID);
+    expect((await userBook())?.status).toBe(FINISHED);
   });
 
   it("links a partially read document as reading", async () => {
@@ -370,9 +433,10 @@ describe("POST /library/sync/link", () => {
     await seedUserBook({ status: WANTTOREAD });
     await seedSyncDocument(db, { documentHash: "hash-done", percentage: 1 });
 
-    expect((await link("hash-done")).status).toBe(200);
-
-    expect((await userBook())?.status).toBe(FINISHED);
+    const res = await link("hash-done");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: FINISHED, added: false });
+    expect(await userBook()).toMatchObject({ status: FINISHED, owned: 1 });
   });
 
   it("does not reopen a finished book from a stray e-reader page-turn", async () => {
@@ -406,8 +470,7 @@ describe("POST /library/sync/link", () => {
   });
 
   it("links an unparseable percentage as 0 rather than failing the record write", async () => {
-    // Unguarded this is `Math.round("nope" * 100)` → NaN, which fails record
-    // validation after the document link has already committed.
+    // Unguarded this is `Math.round("nope" * 100)` → NaN, which fails record validation.
     await seedSyncDocument(db, { documentHash: "hash-bad", percentage: 1 });
     await db
       .updateTable("sync_document")

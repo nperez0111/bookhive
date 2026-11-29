@@ -160,6 +160,14 @@ only for returned documents. A manual link or `bk_none` dismissal that wins befo
 must not be overwritten. The later bridge transaction rechecks both association and source progress,
 so a relink or newer push that lands before bridging suppresses the obsolete bridge.
 
+Matched documents are not added automatically. `matchSyncDocumentForUser` links the catalogue book,
+but `bridgeProgressToUserBook` no-ops without a `user_book` row, so a fuzzy match cannot create a
+PDS record. `listSyncDocuments` reports `tracked` and the proposed catalogue title and authors.
+The Ebooks page shows the proposed match, with **Add to My Books** or **Choose a different book**.
+Both use `POST /library/sync/link`, which applies stored progress without marking a new entry as
+owned. If creating a replacement fails, leave the original document match in place. The page
+shows the resulting reading status on success or lets the user retry the same choice on failure.
+
 - **A KOSync `document` id is not necessarily a content hash.** KOReader's checksum method is a
   user setting: `BINARY` (default) is a partial MD5 over the file, but `FILENAME` is
   `md5(basename)` — users switch to it precisely because their files aren't byte-identical across

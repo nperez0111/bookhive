@@ -191,6 +191,9 @@ Ebooks & Devices (the existing personal-library URLs): ebook uploads, e-reader c
 - GET `/shelves` → JSON shelf list with counts
 - `/sync/password`, `/sync/rotate` → the same `syncCredentialRoutes` router `/settings` mounts (iOS calls `/settings`, web calls `/library`)
 - GET `/sync/documents`, POST `/sync/link`, POST `/sync/dismiss`, POST `/sync/rename`, POST `/sync/delete`
+  - `/sync/documents` includes the proposed catalogue title and authors separately from device metadata.
+  - `/sync/link` confirms or corrects a match and returns `{ hiveId, bookTitle, bookAuthors, status, added }`.
+    `added` distinguishes new My Books entries from already-tracked books.
 
 ### `src/routes/api.tsx` (mounted at `/api`)
 
