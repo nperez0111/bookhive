@@ -75,6 +75,15 @@ time. The event's cumulative counters reveal rejections suppressed by the diagno
 one snapshot cannot describe every occupant change during a burst. Use this evidence to distinguish
 image/upstream waits from HTML/XRPC preparation before changing resource isolation or deadlines.
 
+`image_requests` further aggregates admitted images into fixed `book`, `avatar`, and `source_other`
+route shapes. Counts record only presence of a conditional header (`If-None-Match` or
+`If-Modified-Since`), Cache-Control, Authorization, or a query, plus recognized request `no-cache`,
+`no-store`, and `Pragma: no-cache` directives. Values are never retained. Counts overlap and do not
+identify clients or distinct URLs. These are origin request hints, **not Cloudflare cache status**:
+conditional requests do not prove revalidation, directives do not prove bypass, and Authorization
+presence is not verified authentication. They share the existing bounded slot lifetime and event
+rate limit; they do not change request handling, cache keys or eligibility.
+
 ## Local instrumentation
 
 - Response timings distinguish `response_prepare` (downstream route work, JSX serialization and

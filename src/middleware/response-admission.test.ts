@@ -57,7 +57,7 @@ test("mixed image waits identify occupants, throttle diagnostics and retain slot
     expect(events).toHaveLength(2);
     expect(events[1]).toMatchObject({ rejected_group: "other", rejected: 102 });
     const serialized = JSON.stringify(events);
-    for (const secret of ["private", "secret", "token", "source", "actor"]) {
+    for (const secret of ["private", "secret", "token", "another-source", "actor"]) {
       expect(serialized).not.toContain(secret);
     }
     expect(admission.getStats().active).toBe(3);
@@ -78,6 +78,114 @@ test("mixed image waits identify occupants, throttle diagnostics and retain slot
   expect(Object.keys(events[2]!["occupants"] as object)).toEqual(["explore"]);
   releases[0]!();
   await recovered;
+});
+
+test("image request-shape counts retain no values and clear with preparation ownership", async () => {
+  let time = 0;
+  const admission = createResponseAdmission(8, () => time);
+  const events: Array<Record<string, unknown>> = [];
+  const logger = pino(
+    { base: null, timestamp: false },
+    {
+      write: (line: string) => events.push(JSON.parse(line)),
+    },
+  );
+  const app = new Hono<AppEnv>();
+  app.use(async (c, next) => {
+    c.set("appLogger", logger);
+    await next();
+  });
+  app.use(admission.middleware);
+  const releases: Array<() => void> = [];
+  app.use(async (_, next) => {
+    await next();
+    await new Promise<void>((resolve) => releases.push(resolve));
+  });
+  app.all("*", (c) => c.text("ready"));
+  const requests: Array<[string, Record<string, string>]> = [
+    [
+      "/images/books/private-book?w=secret",
+      {
+        "If-None-Match": "private-etag",
+        "Cache-Control": 'No-Cache="private-field", no-store',
+        Authorization: "Bearer private-token",
+      },
+    ],
+    ["/images/books/another-private", { "If-Modified-Since": "private-date" }],
+    ["/images/avatars/private-actor?s=secret", { Pragma: "no-cache" }],
+    ["/images/avatars/another-private", { "Cache-Control": "x-no-cache=private-value" }],
+    ["/images/w_440/https://private-provider/private-cover", { "Cache-Control": "max-age=0" }],
+    ["/images/books-not-canonical/private?private-query", {}],
+  ];
+  const pending = requests.map(([path, headers]) =>
+    Promise.resolve(app.request(path, { headers })),
+  );
+  await Bun.sleep(0);
+  try {
+    time = 91;
+    expect(
+      (
+        await app.request("/images/books/private-rejected", {
+          headers: { "Cache-Control": "no-cache" },
+        })
+      ).status,
+    ).toBe(503);
+    expect(events[0]).toMatchObject({
+      occupants: { images: { active: 6, anonymous: 6, oldest_ms: 91 } },
+      image_requests: {
+        book: {
+          active: 2,
+          conditional: 2,
+          cache_control: 1,
+          no_cache: 1,
+          no_store: 1,
+          pragma_no_cache: 0,
+          authorization: 1,
+          query: 1,
+        },
+        avatar: {
+          active: 2,
+          conditional: 0,
+          cache_control: 1,
+          no_cache: 0,
+          no_store: 0,
+          pragma_no_cache: 1,
+          authorization: 0,
+          query: 1,
+        },
+        source_other: {
+          active: 2,
+          conditional: 0,
+          cache_control: 1,
+          no_cache: 0,
+          no_store: 0,
+          pragma_no_cache: 0,
+          authorization: 0,
+          query: 1,
+        },
+      },
+    });
+    expect((await app.request("/books/overflow")).status).toBe(503);
+    expect(events).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toMatch(/private|secret|Bearer|https:|max-age|x-no-cache/);
+    expect(admission.getStats().active).toBe(6);
+  } finally {
+    for (const release of releases.splice(0)) release();
+    expect((await Promise.all(pending)).every((response) => response.status === 200)).toBe(true);
+  }
+  expect(admission.getStats().active).toBe(0);
+  time += 30_000;
+  const held = app.request("/images-not-canonical/private");
+  await Bun.sleep(0);
+  const other = Array.from({ length: 5 }, () => Promise.resolve(app.request("/books/held")));
+  await Bun.sleep(0);
+  try {
+    expect((await app.request("/books/overflow")).status).toBe(503);
+    expect(events[1]!["image_requests"]).toEqual({});
+  } finally {
+    for (const release of releases.splice(0)) release();
+    await Promise.all([held, ...other]);
+  }
 });
 
 test("expensive bursts leave cheap-read capacity and cookie requests have reserved headroom", async () => {

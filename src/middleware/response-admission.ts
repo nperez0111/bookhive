@@ -32,6 +32,29 @@ function routeGroup(path: string) {
   return "other";
 }
 
+// Presence/known-token flags only. Do not retain header values or query strings.
+function imageRequestShape(request: Request, path: string) {
+  if (!path.startsWith("/images/")) return undefined;
+  const cacheControl = request.headers.get("Cache-Control");
+  const directive = (name: string) =>
+    cacheControl?.split(",").some((part) => part.split("=")[0]?.trim().toLowerCase() === name) ??
+    false;
+  return {
+    kind: path.startsWith("/images/books/")
+      ? "book"
+      : path.startsWith("/images/avatars/")
+        ? "avatar"
+        : "source_other",
+    conditional: request.headers.has("If-None-Match") || request.headers.has("If-Modified-Since"),
+    cache_control: cacheControl !== null,
+    no_cache: directive("no-cache"),
+    no_store: directive("no-store"),
+    pragma_no_cache: request.headers.get("Pragma")?.trim().toLowerCase() === "no-cache",
+    authorization: request.headers.has("Authorization"),
+    query: request.url.includes("?"),
+  };
+}
+
 export function createResponseAdmission(limit: number, now = () => performance.now()) {
   if (!Number.isSafeInteger(limit) || limit < 1) {
     throw new RangeError("RESPONSE_PREPARATION_CONCURRENCY must be a positive integer");
@@ -50,6 +73,7 @@ export function createResponseAdmission(limit: number, now = () => performance.n
     anonymous: boolean;
     expensive: boolean;
     started: number;
+    image: ReturnType<typeof imageRequestShape>;
   }>();
   let lastDiagnosticAt = -Infinity;
   const middleware: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -100,6 +124,19 @@ export function createResponseAdmission(limit: number, now = () => performance.n
           string,
           { active: number; anonymous: number; expensive: number; oldest_ms: number }
         > = {};
+        const imageRequests: Record<
+          string,
+          {
+            active: number;
+            conditional: number;
+            cache_control: number;
+            no_cache: number;
+            no_store: number;
+            pragma_no_cache: number;
+            authorization: number;
+            query: number;
+          }
+        > = {};
         for (const occupant of occupants) {
           const group = (groups[occupant.group] ??= {
             active: 0,
@@ -111,6 +148,30 @@ export function createResponseAdmission(limit: number, now = () => performance.n
           if (occupant.anonymous) group.anonymous++;
           if (occupant.expensive) group.expensive++;
           group.oldest_ms = Math.max(group.oldest_ms, Math.floor(time - occupant.started));
+          if (occupant.image) {
+            const image = (imageRequests[occupant.image.kind] ??= {
+              active: 0,
+              conditional: 0,
+              cache_control: 0,
+              no_cache: 0,
+              no_store: 0,
+              pragma_no_cache: 0,
+              authorization: 0,
+              query: 0,
+            });
+            image.active++;
+            for (const key of [
+              "conditional",
+              "cache_control",
+              "no_cache",
+              "no_store",
+              "pragma_no_cache",
+              "authorization",
+              "query",
+            ] as const) {
+              if (occupant.image[key]) image[key]++;
+            }
+          }
         }
         logger.warn({
           msg: "response_admission_saturation",
@@ -127,6 +188,7 @@ export function createResponseAdmission(limit: number, now = () => performance.n
           rejected,
           rejectedByReason: { ...rejectedByReason },
           occupants: groups,
+          image_requests: imageRequests,
         });
       }
       c.header("Cache-Control", "private, no-store");
@@ -134,7 +196,13 @@ export function createResponseAdmission(limit: number, now = () => performance.n
       return c.text("Service busy. Please retry shortly.", 503);
     }
     active++;
-    const occupant = { group: routeGroup(path), anonymous, expensive, started: now() };
+    const occupant = {
+      group: routeGroup(path),
+      anonymous,
+      expensive,
+      started: now(),
+      image: imageRequestShape(c.req.raw, path),
+    };
     occupants.add(occupant);
     if (anonymous) anonymousActive++;
     if (expensive) {
