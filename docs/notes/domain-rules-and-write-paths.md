@@ -272,6 +272,11 @@ another. All live in `src/pages/components/` and are the only correct source for
   rows had different tap-target heights and transition properties.
 - **`ShareMenu.tsx`, `ThemeToggle.tsx`, `Pagination.tsx`** — same story, each documented in its own
   file.
+- **`cards/StarDisplay.tsx`** — the five-star rating display keeps one SVG path for a full or empty
+  star; only partial stars need the muted base plus clipped amber overlay. Large profiles repeat
+  this primitive thousands of times, so invisible full/empty layers materially inflate rendered
+  HTML and downstream body preparation. Keep the same five SVG boxes, size classes and fractional
+  clipping; do not replace the rating scale or remove book content to reduce page size.
 
 `ShareMenu` and `FilterableDirectory` render their own `<Script>`/`<script>` and bind idempotently
 over data attributes rather than ids — forced, not stylistic: `Script` stringifies its callback, so
