@@ -5,7 +5,7 @@
 
 @font-face {
   font-family: "Allo";
-  src: url("./fonts/AlloVariableFriendly.woff2") format("woff2");
+  src: url("./fonts/AlloVariableFriendly-Opsz14.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
@@ -19,10 +19,45 @@
   font-display: swap;
 }
 
+/* Match Allo's line metrics and approximate Latin text widths without another download. */
+@font-face {
+  font-family: "Allo Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans");
+  font-weight: 400;
+  size-adjust: 105.183%;
+  ascent-override: 92.101%;
+  descent-override: 22.932%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-024F, U+0300-036F, U+1E00-1EFF, U+2000-206F;
+}
+
+@font-face {
+  font-family: "Allo Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold");
+  font-weight: 700;
+  size-adjust: 99.982%;
+  ascent-override: 96.892%;
+  descent-override: 24.125%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-024F, U+0300-036F, U+1E00-1EFF, U+2000-206F;
+}
+
+@font-face {
+  font-family: "Allo Fallback";
+  src: local("Arial Italic"), local("Arial-ItalicMT"), local("Liberation Sans Italic");
+  font-style: italic;
+  font-weight: 400;
+  size-adjust: 105.183%;
+  ascent-override: 92.101%;
+  descent-override: 22.932%;
+  line-gap-override: 0%;
+  unicode-range: U+0000-024F, U+0300-036F, U+1E00-1EFF, U+2000-206F;
+}
+
 @theme {
   --font-sans:
-    "Allo", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
-    "Segoe UI Symbol", "Noto Color Emoji";
+    "Allo", "Allo Fallback", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
+    "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --color-sand: #f9eabc;
   --color-sand-dark: #998a5c;
 }

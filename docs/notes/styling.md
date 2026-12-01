@@ -6,11 +6,28 @@ touching `<main>`'s classes or basecoat button variants.
 ## Website typography
 
 The shared Tailwind `--font-sans` token in `src/index.css` uses self-hosted
-[Allo v1.0.3](https://github.com/joshpuckett/allo/releases/tag/v1.0.3). The Friendly variable
-file keeps optical sizing and weights 100–900 at the default roundness in a smaller download.
+[Allo v1.0.3](https://github.com/joshpuckett/allo/releases/tag/v1.0.3). The upright web face
+pins the Friendly variable font's optical size at its default (`opsz=14`). This reduces it
+from 241 KiB to 109 KiB while preserving weights 100–900 and the full character map.
 The regular oblique only loads when used. Vite emits hashed font assets from `src/fonts/`;
 the upstream SIL Open Font License ships in `public/fonts/`. Monospace is unchanged.
 The [native app](../../app/ARCHITECTURE.md) bundles static faces from the same release.
+
+To regenerate the upright face, extract `fonts/webfonts/AlloVariableFriendly.woff2` from
+the upstream release ZIP and run this from the repository root with FontTools 4.69.1
+and Brotli 1.2.1:
+
+```sh
+fonttools varLib.instancer /path/to/AlloVariableFriendly.woff2 opsz=14 --no-recalc-timestamp \
+  -o src/fonts/AlloVariableFriendly-Opsz14.woff2
+```
+
+`font-display: swap` paints with the local `Allo Fallback` faces before Allo loads.
+These use Arial or its compatible Liberation Sans equivalent, with separate width
+adjustments for regular/oblique and bold. The adjusted ascent and descent match
+Allo's 1984/2048 and 494/2048 em; the line gap is zero. Width adjustments are based
+on representative Latin text and can't guarantee identical wrapping. The system
+stack still handles missing local fonts and glyphs outside the fallback ranges.
 
 ## App landing is a self-contained editorial surface
 
@@ -20,7 +37,10 @@ from the shared site tokens, with no separate landing-page palette. Dark appeara
 existing root `.dark` class and uses the shared `ThemeToggle`/`ThemeToggleScript`.
 Headlines inherit the site's sans-serif family, with bold, tightly tracked headings matching
 the main marketing page. Hero emphasis uses colour rather than a separate italic type style;
-no extra font request or client island is needed.
+no extra font request or client island is needed. The hero title's responsive size is
+capped by its column width on narrow screens so the font swap doesn't add a line.
+The hero links leave enough horizontal room for the wider fallback label at the
+640px two-column breakpoint, where wrapping would shift the whole hero copy.
 The seven native captures each have light/dark `<picture>` variants selected by the same
 root theme class, with WebP sources, PNG fallbacks and intrinsic dimensions. Only the
 Home variants are eager/high priority. Screenshot filenames carry a capture revision on both

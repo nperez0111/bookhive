@@ -41,7 +41,7 @@ const appStyles = `
 .app-landing .text-primary { color: var(--app-accent); }
 .app-landing .text-foreground { color: var(--app-ink); }
 .app-hero { grid-template-columns: 1.1fr 1fr; gap: 64px; }
-.app-hero-copy { padding-block: 32px; }
+.app-hero-copy { padding-block: 32px; container-type: inline-size; }
 .app-hero h1 em { color: var(--app-accent); font-style: normal; font-weight: inherit; }
 .app-hero-copy > p { max-width: 450px; }
 .app-hero-copy .app-intro { font-size: 18px; line-height: 1.75; }
@@ -104,7 +104,7 @@ const appStyles = `
 @media (max-width: 900px) {
   .app-nav, .app-landing { width: min(100% - 48px, 1120px); }
   .app-hero { gap: 28px; }
-  .app-hero h1 { font-size: clamp(44px, 6vw, 64px); }
+  .app-hero h1 { font-size: min(clamp(44px, 6vw, 64px), 11.8cqi); }
   .app-hero-stage { padding-inline: 16px; }
   .app-gallery { gap: 16px; }
   .app-gallery figure { padding: 20px 16px; }
@@ -121,7 +121,7 @@ const appStyles = `
   .app-landing > section + section { margin-top: 80px; }
   .app-hero { grid-template-columns: 1fr; gap: 12px; }
   .app-hero-copy { padding-block: 24px 0; }
-  .app-hero h1 { font-size: clamp(43px, 10.7vw, 64px); }
+  .app-hero h1 { font-size: min(clamp(43px, 10.7vw, 64px), 11.8cqi); }
   .app-hero-copy .app-intro { font-size: 16px; }
   .app-hero-stage { width: min(100%, 360px); margin-inline: auto; padding: 28px 32px 16px; }
   .app-hero-stage .app-device { max-width: 218px; }
@@ -252,7 +252,7 @@ export const AppPage: FC = () => (
             Keep your book pile close. Track what you read, share your verdict and find your next
             favourite on iPhone and iPad.
           </p>
-          <div class="mt-8 flex flex-wrap items-center gap-6">
+          <div class="mt-8 flex flex-wrap items-center gap-x-5 gap-y-6">
             <AppStoreBadge />
             <a href={env.PUBLIC_URL || "/"} class="app-web-link focus-ring">
               Continue on the web <span aria-hidden="true">↗</span>
