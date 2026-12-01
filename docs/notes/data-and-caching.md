@@ -21,6 +21,15 @@ operations, retry, the explicit schema-ready bypass, and startup key preloading.
 `stmt.all()` blocks the event loop, and production runs 3 processes (`WEB_CONCURRENCY`, see
 AGENTS.md). A 3s aggregate on a request path stalls a third of _all_ traffic, not just that route.
 
+The legacy Goodreads fallback in `bsky/bookLookup.ts` must include SQL `LIMIT 1`.
+Kysely's `executeTakeFirst()` alone still materializes every matching row through `stmt.all()`.
+A local prefix-match fixture returned the same first book while materializing 2,000 large rows
+without the limit versus one with it. Keep the existing `sourceId OR sourceUrl LIKE` predicate:
+URL-only records and numeric-prefix matches are legacy behavior. This bounds result allocation
+and lets successful scans stop early; it does not eliminate full scans for missing identifiers.
+Dec01 production `getBookIdentifiers` tails coincided with 18s worker stalls, but this fixture
+does not prove that result materialization accounts for every such stall.
+
 Expensive aggregates are therefore cached with **stale-while-revalidate**
 (`ttl`/`revalidateAfter` via `lib/readThroughCache.ts`), never a plain TTL — a plain TTL makes
 every expiry a synchronous cliff for whichever request draws the short straw. The entry is

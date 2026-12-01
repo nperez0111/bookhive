@@ -160,6 +160,8 @@ export async function findHiveBookByBookIdentifiersLookup({
           eb("sourceUrl", "like", `%/book/show/${goodreadsId}%`),
         ]),
       )
+      // executeTakeFirst() alone still materializes every matching SQLite row.
+      .limit(1)
       .executeTakeFirst();
     if (byGoodreadsId) {
       return byGoodreadsId;
