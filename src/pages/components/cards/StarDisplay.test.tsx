@@ -6,6 +6,79 @@ function render(rating: number, size: "sm" | "md" = "md") {
 }
 
 describe("StarDisplay compact SVG layers", () => {
+  test("finite glyphs and fallback preserve exact output and escape custom classes", () => {
+    const path =
+      "M9.53 16.93a1 1 0 0 1-1.45-1.05l.47-2.76-2-1.95a1 1 0 0 1 .55-1.7l2.77-.4 1.23-2.51a1 1 0 0 1 1.8 0l1.23 2.5 2.77.4a1 1 0 0 1 .55 1.71l-2 1.95.47 2.76a1 1 0 0 1-1.45 1.05L12 15.63l-2.47 1.3z";
+    const ratings = [
+      ...Array.from({ length: 11 }, (_, i) => i / 2),
+      0.1,
+      2.25,
+      4.99,
+      -1,
+      6,
+      NaN,
+      Infinity,
+      -Infinity,
+    ];
+    const className = "rating\"><script>&'";
+    for (const size of ["sm", "md"] as const) {
+      for (const rating of ratings) {
+        const reference = (
+          <div class={className}>
+            <div class="-ml-1 flex -space-x-1.5">
+              {[1, 2, 3, 4, 5].map((star) => {
+                const fill = Math.min(100, Math.max(0, (rating - (star - 1)) * 100));
+                return (
+                  <svg
+                    class={size === "sm" ? "w-4" : "relative inline-flex w-6"}
+                    viewBox="0 0 24 24"
+                    key={star}
+                  >
+                    {fill === 0 || fill === 100 ? (
+                      <path
+                        class={
+                          fill === 100
+                            ? "fill-current text-amber-500"
+                            : "fill-current text-muted-foreground/35"
+                        }
+                        d={path}
+                      />
+                    ) : (
+                      <>
+                        <path class="fill-current text-muted-foreground/35" d={path} />
+                        <path
+                          style={{ clipPath: `inset(0 ${100 - fill}% 0 0)` }}
+                          class="fill-current text-amber-500"
+                          d={path}
+                        />
+                      </>
+                    )}
+                  </svg>
+                );
+              })}
+            </div>
+          </div>
+        ).toString();
+        const actual = (<StarDisplay rating={rating} size={size} class={className} />).toString();
+        expect(actual).toBe(reference);
+        expect(actual).not.toContain("<script>");
+        expect(
+          (
+            <section>
+              <StarDisplay rating={rating} size={size} class={className} />
+            </section>
+          ).toString(),
+        ).toBe(`<section>${reference}</section>`);
+      }
+    }
+    expect((<StarDisplay rating={4} />).toString()).toBe(
+      (<StarDisplay rating={4} size="md" class="" />).toString(),
+    );
+    // Interleaving another render must not mutate shared nodes or leak classes.
+    const first = render(4, "sm");
+    render(1.5, "md");
+    expect(render(4, "sm")).toBe(first);
+  });
   test.each([0, 1, 2, 3, 4, 5])("integer rating %s needs only five paths", (rating) => {
     const html = render(rating);
     expect(html.match(/<svg /g)).toHaveLength(5);

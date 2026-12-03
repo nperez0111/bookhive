@@ -213,8 +213,9 @@ Page images are `<picture>` with a WebP `<source>` and the original as the `<img
 | `AtTags.tsx`              | AT Tags `<meta name="at:...">` builder                                    |
 | `cards/`                  | `Card`, `CardActions`, `StarDisplay`, `UserBlock`                         |
 
-`cards/StarDisplay.tsx` avoids invisible full/empty SVG layers in large grids; fractional stars
-retain their clipped overlay. See `docs/notes/domain-rules-and-write-paths.md`.
+`cards/StarDisplay.tsx` avoids invisible full/empty SVG layers and pre-renders a finite set of
+request-independent glyph strings; fractional stars retain their clipped overlay. See
+`docs/notes/domain-rules-and-write-paths.md`.
 
 `AtTags.tsx` is built with hono's `html` template (not JSX `<meta>`) because hono/jsx dedupes by `name`. Routes pass tags via `c.render(..., { atTags })`. Why each of these is the _only_ correct source for its thing: `docs/notes/domain-rules-and-write-paths.md`.
 

@@ -277,6 +277,11 @@ another. All live in `src/pages/components/` and are the only correct source for
   this primitive thousands of times, so invisible full/empty layers materially inflate rendered
   HTML and downstream body preparation. Keep the same five SVG boxes, size classes and fractional
   clipping; do not replace the rating scale or remove book content to reduce page size.
+  Common half-step ratings (0–5) in the two sizes use exactly 22 pre-rendered glyph strings to
+  avoid reconstructing identical SVG trees on every card. Only trusted, internally generated
+  glyph markup is marked raw; the outer custom class still goes through JSX escaping. Arbitrary
+  fractions/nonfinite/out-of-range ratings keep the same rendering fallback. Never grow this
+  into a user-props/page cache or retain shared JSX nodes with render-context state.
 
 `ShareMenu` and `FilterableDirectory` render their own `<Script>`/`<script>` and bind idempotently
 over data attributes rather than ids — forced, not stylistic: `Script` stringifies its callback, so
