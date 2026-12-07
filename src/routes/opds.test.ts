@@ -103,6 +103,111 @@ async function seedShelf(db: Database, name: string, bookIds: number[] = []) {
   return shelf.id;
 }
 
+describe("OPDS publication identifiers", () => {
+  const linkedUrn = "urn:bookhive:book:hash-linked";
+  const unlinkedUrn = "urn:bookhive:book:hash-unlinked";
+  const alternates = [
+    "https://bookhive.buzz/books/bk_dune",
+    "urn:isbn:0441172717",
+    "urn:isbn:9780441172719",
+  ];
+  let app: Hono<AppEnv>;
+  let auth: string;
+
+  beforeEach(async () => {
+    const { db } = await createTestDb();
+    app = createApp(db);
+    auth = await authHeader();
+    const hiveId = "bk_dune";
+    await db
+      .insertInto("hive_book")
+      .values({
+        id: hiveId,
+        title: "Dune",
+        rawTitle: "Dune",
+        authors: "Frank Herbert",
+        source: "Goodreads",
+        sourceId: "44767458",
+        sourceUrl: null,
+        cover: null,
+        thumbnail: "",
+        description: null,
+        rating: null,
+        ratingsCount: null,
+        createdAt: now,
+        updatedAt: now,
+        series: null,
+        meta: null,
+        enrichedAt: now,
+        enrichAttempts: 0,
+        enrichFailedAt: null,
+        identifiers: null,
+        language: null,
+        hiveBookAtUri: null,
+        hiveBookCatalogUpdatedAt: null,
+      })
+      .execute();
+    await db
+      .insertInto("book_id_map")
+      .values({
+        hiveId,
+        isbn: "0-441-17271-7",
+        isbn13: "9780441172719",
+        goodreadsId: "44767458",
+        updatedAt: now,
+      })
+      .execute();
+    const metadata = { title: "Dune", authors: "Frank Herbert" };
+    await seedBook(db, { ...metadata, contentHash: "hash-linked", hiveId });
+    await seedBook(db, { ...metadata, contentHash: "hash-unlinked" });
+  });
+
+  it("keeps the Atom file ID and adds repeated identifiers only to the linked entry", async () => {
+    const res = await app.request("/opds/all", { headers: { authorization: auth } });
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+    expect(xml).toContain('xmlns:dcterms="http://purl.org/dc/terms/"');
+
+    const entries = Array.from(xml.matchAll(/<entry>(.*?)<\/entry>/g), ([, entry]) => entry!);
+    expect(entries).toHaveLength(2);
+    const linked = entries.find((entry) => entry.includes(`<id>${linkedUrn}</id>`));
+    const unlinked = entries.find((entry) => entry.includes(`<id>${unlinkedUrn}</id>`));
+    expect(linked).toBeDefined();
+    expect(unlinked).toBeDefined();
+    expect(
+      Array.from(
+        linked!.matchAll(/<dcterms:identifier>(.*?)<\/dcterms:identifier>/g),
+        ([, id]) => id,
+      ),
+    ).toEqual(alternates);
+    expect(unlinked).not.toContain("<dcterms:identifier>");
+  });
+
+  it("keeps the OPDS 2 file identifier and adds altIdentifier only to the linked publication", async () => {
+    const res = await app.request("/opds/all", {
+      headers: { authorization: auth, accept: KOREADER_ACCEPT },
+    });
+    expect(res.status).toBe(200);
+    const { publications } = await res.json();
+    expect(publications).toHaveLength(2);
+    expect(publications).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          metadata: expect.objectContaining({ identifier: linkedUrn, altIdentifier: alternates }),
+        }),
+        expect.objectContaining({
+          metadata: expect.objectContaining({ identifier: unlinkedUrn }),
+        }),
+      ]),
+    );
+    expect(
+      publications.find(
+        ({ metadata }: { metadata: { identifier: string } }) => metadata.identifier === unlinkedUrn,
+      ).metadata,
+    ).not.toHaveProperty("altIdentifier");
+  });
+});
+
 describe("OPDS 2.0 content negotiation", () => {
   let db: Database;
   let app: Hono<AppEnv>;

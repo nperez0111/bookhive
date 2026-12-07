@@ -46,6 +46,14 @@ the database alone; this fix prevents future overwrites and does not reparse his
 
 Dual-format: OPDS 1.2 XML or 2.0 JSON based on `Accept`.
 
+- **Publication identifiers:** `urn:bookhive:book:<contentHash>` stays the Atom `<id>` and OPDS 2
+  `metadata.identifier`. Linked files also advertise the canonical BookHive catalog URL
+  (`https://bookhive.buzz/books/<hiveId>`) and any ISBN-10 or ISBN-13 recorded for that catalog
+  entry in `book_id_map`, as `urn:isbn:<ISBN>`. These go in repeated Atom `dcterms:identifier`
+  elements or the OPDS 2 `metadata.altIdentifier` array. The catalog URL identifies the linked
+  entry; it does not assert an edition identity. ISBNs come from the catalog link, not from
+  matching titles or authors or inspecting the uploaded file. Unlinked files advertise only the
+  file URN. The shared listing joins `book_id_map` on its primary key, with no per-book lookups.
 - **The trailing filename in a download URL is ignored by the route** — the content hash
   identifies the file, `personal_book.format` decides what's served. It's a _required_ segment,
   not an optional suffix (no name-less fallback), because e-readers dispatch on the URL, not the
