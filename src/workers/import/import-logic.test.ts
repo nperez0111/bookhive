@@ -13,10 +13,16 @@ const mockGetUserRepoRecords = mock(async () => ({
   buzzes: new Map(),
 }));
 
+const mockUpdateBookRecords = mock(async () => {});
+const mockUpdateBookRecord = mock(async (_input: { hiveId: string }) => ({
+  book: {},
+  userBook: {},
+}));
+
 void mock.module("../../services/getBook", () => ({
   getUserRepoRecords: mockGetUserRepoRecords,
-  updateBookRecords: mock(async () => {}),
-  updateBookRecord: mock(async () => ({ book: {}, userBook: {} })),
+  updateBookRecords: mockUpdateBookRecords,
+  updateBookRecord: mockUpdateBookRecord,
   getUserBook: mock(async () => null),
   updateUserBook: mock(async () => {}),
   getBookRecord: mock(async () => null),
@@ -150,6 +156,58 @@ function createMockCtx(db: Kysely<DatabaseSchema>): ImportContext {
 }
 
 // --- Tests ---
+
+describe("confirmed CSV saves", () => {
+  for (const allFail of [false, true]) {
+    it(`reports only confirmed fallback writes when ${allFail ? "all" : "one"} saves fail`, async () => {
+      const { db, sqlite } = await createTestDb();
+      mockUpdateBookRecords.mockClear();
+      mockUpdateBookRecord.mockClear();
+      mockUpdateBookRecords.mockImplementation(async () => {
+        throw new Error("Synthetic batch rejection");
+      });
+      mockUpdateBookRecord.mockImplementation(async ({ hiveId }) => {
+        if (allFail || hiveId === "bk_failed") throw new Error("Synthetic individual rejection");
+        return { book: {}, userBook: {} };
+      });
+      try {
+        seedHiveBook(sqlite, "bk_failed", "Old Man's War", "John Scalzi");
+        seedHiveBook(sqlite, "bk_confirmed", "Europe in Autumn", "Dave Hutchinson");
+        const events: any[] = [];
+        await processGoodreadsImport({
+          csvData: new TextEncoder().encode(GOODREADS_CSV).buffer as ArrayBuffer,
+          ctx: createMockCtx(db),
+          agent: createMockAgent(),
+          onSSE: (data) => {
+            events.push(JSON.parse(data));
+          },
+        });
+        expect(mockUpdateBookRecords).toHaveBeenCalledTimes(1);
+        expect(mockUpdateBookRecord.mock.calls.map(([input]) => input.hiveId)).toEqual([
+          "bk_failed",
+          "bk_confirmed",
+        ]);
+        const uploads = events.filter((event) => event.event === "book-upload");
+        expect(uploads.map((event) => event.book.hiveId)).toEqual(allFail ? [] : ["bk_confirmed"]);
+        if (!allFail) expect(uploads[0].processed).toBe(2);
+        const complete = events.find((event) => event.event === "import-complete");
+        expect(complete.stageProgress.current).toBe(2);
+        expect(complete.stageProgress.message).toBe(
+          `Import complete! Successfully imported ${allFail ? 0 : 1} books (${allFail ? 2 : 1} failed)`,
+        );
+        expect(complete.failedBooks).toHaveLength(allFail ? 2 : 1);
+        expect(
+          complete.failedBookDetails.every((entry: any) => entry.reason === "update_error"),
+        ).toBe(true);
+        expect(events.filter((event) => event.event === "import-error")).toHaveLength(1);
+      } finally {
+        mockUpdateBookRecords.mockImplementation(async () => {});
+        mockUpdateBookRecord.mockImplementation(async () => ({ book: {}, userBook: {} }));
+        await db.destroy();
+      }
+    });
+  }
+});
 
 describe("catalogue-first CSV matching", () => {
   for (const [name, processImport, csv, books] of [

@@ -60,6 +60,9 @@ are consumed in CSV order; failures are observed immediately even behind SSE bac
 This avoids spending the five-minute job budget on searches for books already in the catalogue;
 it does not make the job resumable or remove its total deadline. Previously confirmed ten-book
 batches remain saved after interruption, so a timeout can leave a partially imported library.
+When a batch write falls back to individual writes, only confirmed saves emit `book-upload`
+events or increase the imported count. Failed attempts still advance processed-row accounting
+and remain in the failure report; an attempted write is never reported as a successful upload.
 Imports enumerate only book records from the PDS in pages, preserving their
 original record keys. Worker progress messages await SSE acknowledgement, so slow readers
 cannot accumulate an unbounded cross-thread message queue. Remaining retained input/report

@@ -117,8 +117,10 @@ async function flushBatch({
     }),
   );
 
+  const confirmed = new Set<HiveId>();
   try {
     await updateBookRecords({ ctx, agent, updates: batch, bookRecords, skipAutoDate: true });
+    for (const hiveId of batch.keys()) confirmed.add(hiveId);
   } catch (error) {
     ctx.addWideEventContext({
       import_batch_update: "failed",
@@ -130,6 +132,7 @@ async function flushBatch({
     for (const [hiveId, bookUpdate] of batch.entries()) {
       try {
         await updateBookRecord({ ctx, agent, hiveId, updates: bookUpdate, skipAutoDate: true });
+        confirmed.add(hiveId);
         individualSuccesses++;
       } catch (individualError) {
         individualFailures++;
@@ -161,8 +164,9 @@ async function flushBatch({
   // Emit per-book upload events after the PDS write confirms
   const startProcessed = matchedBooks.value;
   let idx = 0;
-  for (const book of batch.values()) {
+  for (const [hiveId, book] of batch.entries()) {
     const processed = startProcessed + ++idx;
+    if (!confirmed.has(hiveId)) continue;
     const alreadyExists = !!(book as { alreadyExists?: boolean })["alreadyExists"];
     if (!alreadyExists) {
       uploadedBooks.value++;
