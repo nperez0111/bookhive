@@ -12,6 +12,7 @@ import {
 import { canonicalDownloadFilename } from "../core/downloadFilename";
 import { calculatePagination, pageOffset } from "../lib/pagination";
 import { listPersonalBooks, type PersonalBookRowWithHive } from "../data/personalBooks";
+import { normalizeIsbn, normalizeIsbn13 } from "../data/bookIdentifiers";
 
 const OPDS_NAV_TYPE = "application/atom+xml;profile=opds-catalog;kind=navigation";
 const OPDS_ACQ_TYPE = "application/atom+xml;profile=opds-catalog;kind=acquisition";
@@ -87,9 +88,26 @@ function parsePage(c: { req: { query: (n: string) => string | undefined } }): nu
   return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 1;
 }
 
+function publicationIdentifiers(book: BookForEntry) {
+  const identifier = `urn:bookhive:book:${book.contentHash}`;
+  const alternates: string[] = [];
+  if (book.hiveId) {
+    // The catalog URL names the linked BookHive entry; it does not identify a file edition.
+    alternates.push(`https://bookhive.buzz/books/${encodeURIComponent(book.hiveId)}`);
+    const isbn10 = normalizeIsbn(book.catalogIsbn10);
+    const isbn13 = normalizeIsbn13(book.catalogIsbn13);
+    if (isbn10 && /^\d{9}[\dX]$/.test(isbn10)) alternates.push(`urn:isbn:${isbn10}`);
+    if (isbn13 && /^97[89]\d{10}$/.test(isbn13)) alternates.push(`urn:isbn:${isbn13}`);
+  }
+  return { identifier, alternates };
+}
+
 /** Build an OPDS acquisition entry for a personal library book. */
 function opdsEntry(origin: string, book: BookForEntry): string {
-  const id = `urn:bookhive:book:${book.contentHash}`;
+  const { identifier, alternates } = publicationIdentifiers(book);
+  const alternateIdentifiers = alternates
+    .map((value) => `<dcterms:identifier>${escapeXml(value)}</dcterms:identifier>`)
+    .join("");
   const updated = isoDate(book.updatedAt);
 
   const author = book.authors ? `<author><name>${escapeXml(book.authors)}</name></author>` : "";
@@ -118,7 +136,8 @@ function opdsEntry(origin: string, book: BookForEntry): string {
   return (
     `<entry>` +
     `<title>${escapeXml(book.title)}</title>` +
-    `<id>${id}</id>` +
+    `<id>${escapeXml(identifier)}</id>` +
+    alternateIdentifiers +
     `<updated>${updated}</updated>` +
     author +
     lang +
@@ -215,6 +234,7 @@ function opds2SearchLink(origin: string): Opds2Link {
 
 /** Build an OPDS 2.0 Publication object for a personal library book. */
 function opds2Publication(origin: string, book: BookForEntry) {
+  const { identifier, alternates } = publicationIdentifiers(book);
   const images: Opds2Link[] = [];
   if (book.coverPath || book.hiveId) {
     const href = `${origin}/opds/books/${book.contentHash}/cover`;
@@ -225,7 +245,8 @@ function opds2Publication(origin: string, book: BookForEntry) {
   return {
     metadata: {
       "@type": "http://schema.org/Book",
-      identifier: `urn:bookhive:book:${book.contentHash}`,
+      identifier,
+      ...(alternates.length ? { altIdentifier: alternates } : {}),
       title: book.title,
       ...(book.authors ? { author: { name: book.authors } } : {}),
       ...(book.language ? { language: book.language } : {}),

@@ -216,6 +216,7 @@ Ebooks & Devices (the existing personal-library URLs): ebook uploads, e-reader c
 ### `src/routes/opds.ts` (mounted at `/opds`) — e-reader catalog
 
 Serves personal library to e-readers. Auth via `src/middleware/opds-auth.ts` (HTTP Basic, same derived password as KOSync). **Dual-format**: OPDS 1.2 XML or 2.0 JSON based on `Accept` header.
+Acquisition entries keep the file URN as their primary ID and include alternate catalog and ISBN identifiers for linked files; see `docs/notes/e-reader-and-sync.md`.
 
 - GET `/` → root navigation feed
 - GET `/all`, `/shelves/:id`, `/search/results` → acquisition feeds (paginated at 24)

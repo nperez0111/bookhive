@@ -66,6 +66,9 @@ export type PersonalBookRowWithHive = {
   hiveBookCover?: string | null;
   hiveBookThumbnail?: string | null;
   hiveBookDescription?: string | null;
+  /** Catalog ISBNs from the indexed identifier lookup, selected on listings. */
+  catalogIsbn10?: string | null;
+  catalogIsbn13?: string | null;
   /** Only present on the listing, which selects the correlated progress subqueries. */
   progressData?: string | null;
   progressUpdatedAt?: string | null;
@@ -169,7 +172,9 @@ export async function listPersonalBooks({
   let query = db
     .selectFrom("personal_book")
     .leftJoin("hive_book", "personal_book.hiveId", "hive_book.id")
+    .leftJoin("book_id_map", "hive_book.id", "book_id_map.hiveId")
     .select(BOOK_COLUMNS)
+    .select(["book_id_map.isbn as catalogIsbn10", "book_id_map.isbn13 as catalogIsbn13"])
     .where("personal_book.userDid", "=", userDid)
     .$if(Boolean(like), (qb) => qb.where(matchesQ));
 
