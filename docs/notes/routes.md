@@ -53,7 +53,14 @@ one-job-per-web-process admissions before parsing their bodies. Actual received 
 bounded before `formData()` materializes a file, including requests without Content-Length.
 Admissions span upload processing or the import worker/SSE lifetime, not just parsing.
 CSV processing counts in a first pass, then processes bounded row groups; its unmatched report
-is still complete. Imports enumerate only book records from the PDS in pages, preserving their
+is still complete. All three importers check the existing exact raw-title/author catalogue match
+before searching externally, and recheck that same predicate after a miss is searched. Search
+results alone never establish a match. Searches remain bounded to three rows and results/events
+are consumed in CSV order; failures are observed immediately even behind SSE backpressure.
+This avoids spending the five-minute job budget on searches for books already in the catalogue;
+it does not make the job resumable or remove its total deadline. Previously confirmed ten-book
+batches remain saved after interruption, so a timeout can leave a partially imported library.
+Imports enumerate only book records from the PDS in pages, preserving their
 original record keys. Worker progress messages await SSE acknowledgement, so slow readers
 cannot accumulate an unbounded cross-thread message queue. Remaining retained input/report
 limits and runtime resource counters are described in `memory-and-runtime.md`.

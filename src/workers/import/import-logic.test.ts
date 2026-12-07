@@ -28,8 +28,9 @@ void mock.module("../../services/importBookRecords", () => ({
 
 // Stub `searchBooks` (real impl scrapes Goodreads) so matching relies only on
 // seeded local `hive_book` rows and the test never touches the network.
+const mockSearchBooks = mock(async () => [] as string[]);
 void mock.module("../../services/searchBooks", () => ({
-  searchBooks: mock(async () => []),
+  searchBooks: mockSearchBooks,
 }));
 
 // Import after mocking
@@ -149,6 +150,122 @@ function createMockCtx(db: Kysely<DatabaseSchema>): ImportContext {
 }
 
 // --- Tests ---
+
+describe("catalogue-first CSV matching", () => {
+  for (const [name, processImport, csv, books] of [
+    [
+      "Goodreads",
+      processGoodreadsImport,
+      GOODREADS_CSV,
+      [
+        ["Old Man's War", "John Scalzi"],
+        ["Europe in Autumn", "Dave Hutchinson"],
+      ],
+    ],
+    [
+      "StoryGraph",
+      processStorygraphImport,
+      STORYGRAPH_CSV,
+      [
+        ["Old Man's War", "John Scalzi"],
+        ["The Left Hand of Darkness", "Ursula K. Le Guin"],
+      ],
+    ],
+    [
+      "Hardcover",
+      processHardcoverImport,
+      HARDCOVER_CSV,
+      [
+        ["2666", "Roberto Bolaño"],
+        ["Burning Chrome", "William Gibson"],
+        ["Hyperion", "Dan Simmons"],
+      ],
+    ],
+  ] as const) {
+    it(`${name} imports exact local matches without any external search`, async () => {
+      const { db, sqlite } = await createTestDb();
+      mockSearchBooks.mockClear();
+      try {
+        for (const [i, [title, author]] of books.entries()) {
+          seedHiveBook(sqlite, `bk_local_${i}`, title, author);
+        }
+        const events: any[] = [];
+        await processImport({
+          csvData: new TextEncoder().encode(csv).buffer as ArrayBuffer,
+          ctx: createMockCtx(db),
+          agent: createMockAgent(),
+          onSSE: (data) => {
+            events.push(JSON.parse(data));
+          },
+        });
+        expect(mockSearchBooks).not.toHaveBeenCalled();
+        const complete = events.find((e) => e.event === "import-complete");
+        expect(complete.stageProgress.current).toBe(books.length);
+        expect(complete.failedBooks).toHaveLength(0);
+        expect(events.filter((e) => e.event === "book-load").map((e) => e.title)).toEqual(
+          books.map(([title]) => title),
+        );
+      } finally {
+        await db.destroy();
+      }
+    });
+  }
+
+  it("searches only misses and rechecks the exact author rather than trusting search results", async () => {
+    const { db, sqlite } = await createTestDb();
+    // Same title is insufficient: this must still be searched and remain unmatched.
+    seedHiveBook(sqlite, "bk_wrong_author", "Europe in Autumn", "Someone Else");
+    mockSearchBooks.mockClear();
+    let calls = 0;
+    mockSearchBooks.mockImplementation(async () => {
+      if (++calls === 1) seedHiveBook(sqlite, "bk_populated", "Old Man's War", "John Scalzi");
+      return ["bk_wrong_author"];
+    });
+    try {
+      const events: any[] = [];
+      await processGoodreadsImport({
+        csvData: new TextEncoder().encode(GOODREADS_CSV).buffer as ArrayBuffer,
+        ctx: createMockCtx(db),
+        agent: createMockAgent(),
+        onSSE: (data) => {
+          events.push(JSON.parse(data));
+        },
+      });
+      expect(mockSearchBooks).toHaveBeenCalledTimes(2);
+      const complete = events.find((e) => e.event === "import-complete");
+      expect(complete.stageProgress.current).toBe(1);
+      expect(complete.failedBooks.map((b: any) => b.title)).toEqual(["Europe in Autumn"]);
+    } finally {
+      mockSearchBooks.mockImplementation(async () => []);
+      await db.destroy();
+    }
+  });
+
+  it("preserves search failures instead of reporting a successful import", async () => {
+    const { db } = await createTestDb();
+    const failure = new Error("Catalogue search unavailable");
+    mockSearchBooks.mockImplementation(async () => {
+      throw failure;
+    });
+    const events: any[] = [];
+    try {
+      await expect(
+        processGoodreadsImport({
+          csvData: new TextEncoder().encode(GOODREADS_CSV).buffer as ArrayBuffer,
+          ctx: createMockCtx(db),
+          agent: createMockAgent(),
+          onSSE: (data) => {
+            events.push(JSON.parse(data));
+          },
+        }),
+      ).rejects.toBe(failure);
+      expect(events.some((e) => e.event === "import-complete")).toBe(false);
+    } finally {
+      mockSearchBooks.mockImplementation(async () => []);
+      await db.destroy();
+    }
+  });
+});
 
 describe("processGoodreadsImport", () => {
   it("emits import-start, book-load, book-upload, and import-complete SSE events for matched books", async () => {

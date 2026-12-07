@@ -300,8 +300,28 @@ async function processCsvImport<TBook>({
         if (done) break;
         chunk.push(value);
       }
-      // Fire every search in this chunk, then consume them in order.
-      const searches = chunk.map((book) => searchBooks({ query: source.title(book), ctx }));
+      // Exact catalogue hits must not wait on an external search. Keep the same
+      // title/author predicate after a miss: search results are not themselves a
+      // match. Observe failures immediately even while SSE backpressure or earlier
+      // rows hold up ordered consumption of the rest of this bounded chunk.
+      const searches = chunk.map((book) => {
+        const findExactMatch = () =>
+          ctx.db
+            .selectFrom("hive_book")
+            .select(["id", "title", "cover", "identifiers"])
+            .where("hive_book.rawTitle", "=", source.title(book))
+            .where("authors", "=", source.author(book))
+            .executeTakeFirst();
+        return (async () => {
+          const local = await findExactMatch();
+          if (local) return local;
+          await searchBooks({ query: source.title(book), ctx });
+          return findExactMatch();
+        })().then(
+          (book) => ({ ok: true as const, book }),
+          (error: unknown) => ({ ok: false as const, error }),
+        );
+      });
 
       for (let j = 0; j < chunk.length; j++) {
         const book = chunk[j]!;
@@ -326,14 +346,9 @@ async function processCsvImport<TBook>({
           }),
         );
 
-        await searches[j];
-
-        const hiveBook = await ctx.db
-          .selectFrom("hive_book")
-          .select(["id", "title", "cover", "identifiers"])
-          .where("hive_book.rawTitle", "=", title)
-          .where("authors", "=", author)
-          .executeTakeFirst();
+        const result = await searches[j]!;
+        if (!result.ok) throw result.error;
+        const hiveBook = result.book;
 
         if (!hiveBook) {
           const key = `${normalizeStr(title)}::${normalizeStr(author)}`;
