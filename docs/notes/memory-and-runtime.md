@@ -84,6 +84,15 @@ conditional requests do not prove revalidation, directives do not prove bypass, 
 presence is not verified authentication. They share the existing bounded slot lifetime and event
 rate limit; they do not change request handling, cache keys or eligibility.
 
+`image_phases` aggregates admitted images by fixed application phase: `route` (including
+catalogue/profile lookup), `upstream_headers` (awaiting imgproxy fetch headers), `response`
+(headers received or fetch failed), and `etag` (inside the existing ETag middleware). Each entry
+reports active slots and the oldest elapsed time **in that phase**, not total request age.
+`lib/imagePreparation.ts` keeps request-keyed state only for admitted images and disposes it in
+admission's existing `finally`; late updates are ignored. No URLs or header values are copied.
+These are not imgproxy's internal queue/download/processing stages or CPU measurements. ETag may
+consume a body when no upstream ETag exists. No phase transition releases admission ownership.
+
 ## Local instrumentation
 
 - Response timings distinguish `response_prepare` (downstream route work, JSX serialization and

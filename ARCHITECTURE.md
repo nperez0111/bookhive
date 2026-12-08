@@ -9,6 +9,10 @@ behind individual rules.
 The November 2026 lifecycle audit fix status and remaining work are tracked in
 `docs/notes/state-machine-remediation.md`; mobile redesign findings are a separate handoff.
 
+Image preparation diagnostics use `src/lib/imagePreparation.ts`: request-keyed, fixed-phase
+state is owned and disposed by response admission. Image routes and the ETag wrapper only mark
+transitions; they never release slots. Privacy and timing caveats: `docs/notes/memory-and-runtime.md`.
+
 ## The four layers (`src/lib`, `src/core`, `src/data`, `src/services`)
 
 `src/utils/` no longer exists — it was four layers wearing one name, and nothing stopped a page

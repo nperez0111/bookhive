@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Hono } from "hono";
 import pino from "pino";
 import type { AppEnv } from "../context";
+import { markImagePreparation } from "../lib/imagePreparation";
 import { createResponseAdmission } from "./response-admission";
 
 test("mixed image waits identify occupants, throttle diagnostics and retain slots through downstream work", async () => {
@@ -23,13 +24,17 @@ test("mixed image waits identify occupants, throttle diagnostics and retain slot
   });
   app.use(admission.middleware);
   const releases: Array<() => void> = [];
+  const imageRequests: Request[] = [];
   // Model preparation still waiting after the handler has produced its response,
   // as happens with downstream cache extraction/ETag/compression middleware.
   app.use(async (_, next) => {
     await next();
     await new Promise<void>((resolve) => releases.push(resolve));
   });
-  app.all("*", (c) => c.text("ready"));
+  app.all("*", (c) => {
+    if (c.req.path.startsWith("/images/")) imageRequests.push(c.req.raw);
+    return c.text("ready");
+  });
   const pending = [
     "/images/private-source?token=secret",
     "/images/another-source",
@@ -38,6 +43,9 @@ test("mixed image waits identify occupants, throttle diagnostics and retain slot
   await Bun.sleep(0);
   try {
     time = 1200;
+    markImagePreparation(imageRequests[0], "upstream_headers");
+    markImagePreparation(imageRequests[1], "etag");
+    time += 75;
     expect((await app.request("/profile/private-actor?secret=yes")).status).toBe(503);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
@@ -45,17 +53,25 @@ test("mixed image waits identify occupants, throttle diagnostics and retain slot
       reason: "anonymous",
       rejected_group: "profile",
       active: 3,
+      image_phases: {
+        upstream_headers: { active: 1, oldest_ms: 75 },
+        etag: { active: 1, oldest_ms: 75 },
+      },
       occupants: {
-        images: { active: 2, anonymous: 2, expensive: 0, oldest_ms: 1200 },
-        books: { active: 1, anonymous: 1, expensive: 0, oldest_ms: 1200 },
+        images: { active: 2, anonymous: 2, expensive: 0, oldest_ms: 1275 },
+        books: { active: 1, anonymous: 1, expensive: 0, oldest_ms: 1275 },
       },
     });
     for (let i = 0; i < 100; i++) expect((await app.request("/public/secret")).status).toBe(503);
     expect(events).toHaveLength(1);
     time += 30_000;
+    markImagePreparation(imageRequests[0], "response");
+    markImagePreparation(imageRequests[1], "response");
+    time += 5;
     expect((await app.request("/images-not-a-group/secret")).status).toBe(503);
     expect(events).toHaveLength(2);
     expect(events[1]).toMatchObject({ rejected_group: "other", rejected: 102 });
+    expect(events[1]!["image_phases"]).toEqual({ response: { active: 2, oldest_ms: 5 } });
     const serialized = JSON.stringify(events);
     for (const secret of ["private", "secret", "token", "another-source", "actor"]) {
       expect(serialized).not.toContain(secret);
@@ -66,6 +82,8 @@ test("mixed image waits identify occupants, throttle diagnostics and retain slot
     await Promise.all(pending);
   }
   expect(admission.getStats().active).toBe(0);
+  // Late updates after settlement cannot create tracked state.
+  for (const request of imageRequests) markImagePreparation(request, "etag");
   time += 30_000;
   const recovered = app.request("/explore");
   await Bun.sleep(0);
@@ -76,6 +94,7 @@ test("mixed image waits identify occupants, throttle diagnostics and retain slot
     occupants: { explore: { active: 1, oldest_ms: 0 } },
   });
   expect(Object.keys(events[2]!["occupants"] as object)).toEqual(["explore"]);
+  expect(events[2]!["image_phases"]).toEqual({});
   releases[0]!();
   await recovered;
 });

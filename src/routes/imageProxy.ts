@@ -8,6 +8,7 @@
  */
 import { env } from "../env";
 import { errorMessage } from "../lib/errors";
+import { markImagePreparation } from "../lib/imagePreparation";
 import { normalizeGoodreadsCoverUrl } from "../core/goodreadsCoverUrl";
 
 /** Remote hosts we are willing to proxy. */
@@ -202,6 +203,8 @@ export function svgFallbackResponse(kind: "avatar" | "book", requestId: string):
 }
 
 export type ProxyImageOptions = {
+  /** Optional admitted request, used only for fixed preparation-phase diagnostics. */
+  request?: Request;
   /** Resolved source URL (must be on the allowlist). */
   source: string | null | undefined;
   /** IPX-style modifiers to apply. */
@@ -240,11 +243,17 @@ export async function proxyImageResponse(opts: ProxyImageOptions): Promise<Respo
 
   try {
     const imgproxyUrl = buildImgproxyUrl(normalizedSource, modifiers);
-    const upstream = await fetch(imgproxyUrl, {
-      headers: ifNoneMatch ? { "If-None-Match": ifNoneMatch } : undefined,
-      // Without this an imgproxy stall pins the request indefinitely.
-      signal: AbortSignal.timeout(IMGPROXY_TIMEOUT_MS),
-    });
+    markImagePreparation(opts.request, "upstream_headers");
+    let upstream: Response;
+    try {
+      upstream = await fetch(imgproxyUrl, {
+        headers: ifNoneMatch ? { "If-None-Match": ifNoneMatch } : undefined,
+        // Without this an imgproxy stall pins the request indefinitely.
+        signal: AbortSignal.timeout(IMGPROXY_TIMEOUT_MS),
+      });
+    } finally {
+      markImagePreparation(opts.request, "response");
+    }
 
     if (upstream.status === 304) {
       return new Response(null, {

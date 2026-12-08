@@ -5,6 +5,7 @@ import { etag } from "hono/etag";
 import { jsxRenderer } from "hono/jsx-renderer";
 import { prettyJSON } from "hono/pretty-json";
 import { secureHeaders } from "hono/secure-headers";
+import { markImagePreparation } from "./lib/imagePreparation";
 import { endTime, startTime, timing } from "hono/timing";
 
 import {
@@ -222,12 +223,14 @@ export function createApp({ startTime: serverStartTime, deps }: CreateAppOptions
     // changes and let the final Nitro hook enforce no-store on this response.
     if (c.res.headers.has("Set-Cookie")) return;
     responseStages.etag++;
+    markImagePreparation(c.req.raw, "etag");
     startTime(c, "response_etag");
     try {
       return await etagMiddleware(c, async () => {});
     } finally {
       responseStages.etag--;
       endTime(c, "response_etag");
+      markImagePreparation(c.req.raw, "response");
     }
   });
 

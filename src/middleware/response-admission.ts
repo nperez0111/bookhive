@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../context";
+import { trackImagePreparation } from "../lib/imagePreparation";
 
 // Segment-aware exclusions: these routes have separate streaming/admission lifetimes.
 const EXCLUDED = [
@@ -74,6 +75,7 @@ export function createResponseAdmission(limit: number, now = () => performance.n
     expensive: boolean;
     started: number;
     image: ReturnType<typeof imageRequestShape>;
+    preparation: ReturnType<typeof trackImagePreparation> | undefined;
   }>();
   let lastDiagnosticAt = -Infinity;
   const middleware: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -137,6 +139,7 @@ export function createResponseAdmission(limit: number, now = () => performance.n
             query: number;
           }
         > = {};
+        const imagePhases: Record<string, { active: number; oldest_ms: number }> = {};
         for (const occupant of occupants) {
           const group = (groups[occupant.group] ??= {
             active: 0,
@@ -149,6 +152,10 @@ export function createResponseAdmission(limit: number, now = () => performance.n
           if (occupant.expensive) group.expensive++;
           group.oldest_ms = Math.max(group.oldest_ms, Math.floor(time - occupant.started));
           if (occupant.image) {
+            const state = occupant.preparation!.state;
+            const phase = (imagePhases[state.phase] ??= { active: 0, oldest_ms: 0 });
+            phase.active++;
+            phase.oldest_ms = Math.max(phase.oldest_ms, Math.floor(time - state.since));
             const image = (imageRequests[occupant.image.kind] ??= {
               active: 0,
               conditional: 0,
@@ -189,6 +196,7 @@ export function createResponseAdmission(limit: number, now = () => performance.n
           rejectedByReason: { ...rejectedByReason },
           occupants: groups,
           image_requests: imageRequests,
+          image_phases: imagePhases,
         });
       }
       c.header("Cache-Control", "private, no-store");
@@ -196,12 +204,14 @@ export function createResponseAdmission(limit: number, now = () => performance.n
       return c.text("Service busy. Please retry shortly.", 503);
     }
     active++;
+    const image = imageRequestShape(c.req.raw, path);
     const occupant = {
       group: routeGroup(path),
       anonymous,
       expensive,
       started: now(),
-      image: imageRequestShape(c.req.raw, path),
+      image,
+      preparation: image ? trackImagePreparation(c.req.raw, now) : undefined,
     };
     occupants.add(occupant);
     if (anonymous) anonymousActive++;
@@ -215,6 +225,7 @@ export function createResponseAdmission(limit: number, now = () => performance.n
       await next();
     } finally {
       occupants.delete(occupant);
+      occupant.preparation?.dispose();
       active--;
       if (anonymous) anonymousActive--;
       if (expensive) {

@@ -298,6 +298,7 @@ export function mainRouter(deps: AppDeps): HonoServer {
     // Default to a 440px-wide fit; ?w / ?h / ?s / ?q / ?fit override.
     const modifiers = queryToModifiers(c.req.query(), { w: "440" });
     return proxyImageResponse({
+      request: c.req.raw,
       source,
       modifiers,
       kind: "book",
@@ -314,6 +315,7 @@ export function mainRouter(deps: AppDeps): HonoServer {
     // Default to a 120x120 cover crop; ?s / ?w / ?h / ?q / ?fit override.
     const modifiers = queryToModifiers(c.req.query(), { s: "120x120", fit: "cover" });
     return proxyImageResponse({
+      request: c.req.raw,
       source,
       modifiers,
       kind: "avatar",
@@ -330,6 +332,7 @@ export function mainRouter(deps: AppDeps): HonoServer {
     const modifiers = parseModifiers(modifiersString);
     const kind = id.includes("/img/avatar/") || id.includes("avatar") ? "avatar" : "book";
     return proxyImageResponse({
+      request: c.req.raw,
       source: id,
       modifiers,
       kind,

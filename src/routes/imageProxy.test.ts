@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, mock } from "bun:test";
 import { env } from "../env";
+import { trackImagePreparation } from "../lib/imagePreparation";
 import {
   coverImageUrl,
   avatarImageUrl,
@@ -342,6 +343,56 @@ describe("queryToModifiers", () => {
 describe("proxyImageResponse Goodreads repair", () => {
   const base = "https://i.gr-assets.com/images/S/compressed.photo.goodreads.com/books/1562663148l/";
   const modifiers = { w: "440" };
+
+  for (const outcome of [200, 304, "failure"] as const) {
+    it.skipIf(!env.IMGPROXY_URL)(`tracks only the header wait for ${outcome}`, async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const request = new Request("https://example.test/images/books/private");
+      let time = 0;
+      const tracking = trackImagePreparation(request, () => time);
+      const fetchMock = mock(async () => {
+        await gate;
+        if (outcome === "failure") throw new Error("fixture");
+        return new Response(outcome === 304 ? null : "image", {
+          status: outcome,
+          headers: { ETag: '"cover"', "Content-Type": "image/webp" },
+        });
+      });
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+      const pending = proxyImageResponse({
+        requestId: "phase-fixture",
+        request,
+        source: `${base}51256920.jpg`,
+        modifiers,
+        kind: "book",
+        ifNoneMatch: '"cover"',
+      });
+      try {
+        expect(tracking.state.phase).toBe("upstream_headers");
+        time = 100;
+        release();
+        const response = await pending;
+        expect(tracking.state.phase).toBe("response");
+        expect(tracking.state.since).toBe(100);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        if (outcome === "failure") {
+          expect(response.headers.get("Content-Type")).toBe("image/svg+xml");
+          expect(response.headers.get("Cache-Control")).toBe("public, max-age=60");
+        } else {
+          expect(response.status).toBe(outcome);
+          expect(response.headers.get("ETag")).toBe('"cover"');
+          expect(response.headers.get("Cache-Control")).toBe(
+            outcome === 304 ? null : "public, max-age=2592000",
+          );
+        }
+      } finally {
+        release();
+        await pending;
+        tracking.dispose();
+      }
+    });
+  }
 
   const sources: [string, string][] = [
     [`${base}51256920SY75_.jpg`, `${base}51256920._SY75_.jpg`],

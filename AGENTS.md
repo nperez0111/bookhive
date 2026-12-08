@@ -107,8 +107,8 @@ anonymous public HTML; it skips CSS already inlined by Layout. See `docs/notes/d
 Response admission bounds aggregate GET/HEAD preparation per worker, caps expensive route groups
 and reserves headroom for nonempty-Cookie requests without validating login, with no waiting queue;
 overload returns retryable 503s. Rate-limited, privacy-safe saturation events identify occupying
-route groups, oldest ages and aggregate image request-shape flags. Exemptions, limits and diagnostic
-caveats: `docs/notes/memory-and-runtime.md`.
+route groups, oldest ages, aggregate image request-shape flags and application preparation phases.
+Exemptions, limits and diagnostic caveats: `docs/notes/memory-and-runtime.md`.
 
 - **`etag()` never sees a large or streamed body** — `/library/books/*`, `/opds/books/*` and `/import` are excluded by prefix in `src/app.ts` (`ETAG_EXCLUDED_PREFIXES`). Those routes must answer `If-None-Match`/`Range` themselves; `streamPersonalBook` (`src/data/personalLibrary.ts`) owns that for all three callers. Details: `docs/notes/e-reader-and-sync.md`.
 - **Anonymous page cache** (`src/middleware/anon-page-cache.ts`, prod-only) serves signed-out GETs on `/books/*`, `/explore*`, `/authors/*` from KV. Key-encoding and size-limit gotchas: `docs/notes/data-and-caching.md`.
