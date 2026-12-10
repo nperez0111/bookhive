@@ -23,6 +23,7 @@ const bookMetaSchema = z.object({
   publisher: trimmedString,
   authorBio: trimmedString,
   language: trimmedString,
+  format: trimmedString,
   secondaryAuthors: z
     .array(secondaryAuthorSchema.catch(undefined as never))
     .transform((arr) => arr.filter(Boolean))

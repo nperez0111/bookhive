@@ -14,6 +14,7 @@ describe("extractNextData", () => {
     expect(result.data.book.titleComplete).toBe("Dark Matter");
     expect(result.data.book.genres.length).toBeGreaterThan(0);
     expect(result.data.book.primaryAuthor.name).toBe("Blake Crouch");
+    expect(result.data.book.details.format).toBe("Hardcover");
     expect(result.data.work.averageRating).toBeGreaterThan(0);
     expect(result.data.work.ratingsCount).toBeGreaterThan(0);
   });

@@ -96,7 +96,11 @@ another response's cookie or error context. Authentication has its own caller st
 - Both are public local-catalogue reads and return `{items, hasMore}` in popularity order
   with a stable ID tie-breaker. `offset` defaults to 0; `limit` defaults to 25 and is
   bounded to 1–100. Each item represents a canonical BookHive catalogue row, with its
-  `bookhive.buzz` ID and any indexed `goodreads.com` or `isbn13` identifiers.
+  `bookhive.buzz` ID and any indexed `goodreads.com` or `isbn13` identifiers. The
+  BookHive ID and numeric Goodreads ID include links to their respective book pages.
+  Edition views include stored descriptions, known language tags, series placement,
+  co-author credits, and recognized edition formats when available. They omit unknown
+  optional metadata and keep publication dates at the precision the catalogue stores.
   Upstream schemas are vendored under `lexicons/community/lexicon/media/book/`.
 
 ### Mounted in `src/app.ts` (after `mainRouter`)

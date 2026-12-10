@@ -21,7 +21,19 @@ beforeEach(async () => {
           authors: "Ada Marsh\tJules Pike",
           ratingsCount: 20,
           thumbnail: "https://example.com/cover.jpg",
-          meta: JSON.stringify({ publicationYear: 2001, publisher: "North Press", numPages: 321 }),
+          description: "An illustrated guide to the night sky.",
+          language: "English",
+          series: JSON.stringify({ title: "Sky Guides", position: "1.5" }),
+          meta: JSON.stringify({
+            publicationYear: 2001,
+            publisher: "North Press",
+            numPages: 321,
+            format: "Hardcover",
+            secondaryAuthors: [
+              { name: "Jules Pike", role: "Author" },
+              { name: "Mara Vale", role: "Author" },
+            ],
+          }),
         },
         {
           id: "bk_beta",
@@ -114,15 +126,20 @@ describe("community book editions XRPC", () => {
           value: "bk_alpha",
           url: expect.stringContaining("/books/bk_alpha"),
         },
-        { issuer: "goodreads.com", value: "123" },
+        { issuer: "goodreads.com", value: "123", url: "https://www.goodreads.com/book/show/123" },
         { issuer: "isbn13", value: "9780441172719" },
       ],
       contributors: [
         { displayName: "Ada Marsh", role: "A01" },
         { displayName: "Jules Pike", role: "A01" },
+        { displayName: "Mara Vale", role: "A01" },
       ],
       coverUrl: expect.stringContaining("/images/books/bk_alpha"),
       createdAt,
+      description: "An illustrated guide to the night sky.",
+      language: "en",
+      format: "physical",
+      series: { name: "Sky Guides", position: "1.5" },
       pages: 321,
       publisher: { name: "North Press" },
       publishedDate: "2001",
@@ -140,6 +157,28 @@ describe("community book editions XRPC", () => {
         ],
       }),
     ).toEqual({ items: [], hasMore: false });
+  });
+
+  it("preserves a series display label and tolerates invalid historical metadata", async () => {
+    await database.db
+      .updateTable("hive_book")
+      .set({
+        language: "Unrecognized language",
+        series: JSON.stringify({ title: "Sky Guides", position: "Vol. VI" }),
+      })
+      .where("id", "=", "bk_beta")
+      .execute();
+    await database.db
+      .updateTable("hive_book")
+      .set({ series: "{invalid", meta: JSON.stringify({ language: "pt-BR", format: "Audiobook" }) })
+      .where("id", "=", "bk_gamma")
+      .execute();
+
+    const { items } = await results("searchEditions", { author: "Robin Stone" });
+    expect(items[0]?.series).toEqual({ name: "Sky Guides", display: "Vol. VI" });
+    expect(items[0]?.language).toBeUndefined();
+    expect(items[1]).toMatchObject({ language: "pt-BR", format: "audio" });
+    expect(items[1]?.series).toBeUndefined();
   });
 
   it("searches indexed text and identifier hints together before paginating", async () => {

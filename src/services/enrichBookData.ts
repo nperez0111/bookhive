@@ -20,6 +20,7 @@ interface BookMeta {
   publisher: string;
   publicationYear: number;
   language: string;
+  format?: string | undefined;
   isbn?: string;
   isbn13?: string;
   numPages?: number;
@@ -132,6 +133,7 @@ async function enrich(
     publisher: detailedData.book.details.publisher || "",
     publicationYear: detailedData.book.details.publicationYear || 0,
     language: detailedData.book.details.language || "",
+    format: detailedData.book.details.format,
     isbn: detailedData.book.details.isbn,
     isbn13: detailedData.book.details.isbn13,
     authorBio: detailedData.book.primaryAuthor.description || "",

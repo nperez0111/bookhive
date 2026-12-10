@@ -94,5 +94,9 @@ waiting, and a 60s admission deadline. The gate is inside the cache loader, so c
 same-key deduplication do not consume slots. Warming retains its separate 3-active/500-pending
 bound and passes through the same miss gate. This bounds retained search work, not the enrichment
 drain's request rate; it adds neither another enrichment rate limiter nor a WAF circuit breaker.
+
+Goodreads enrichment preserves the supplied edition format in `hive_book.meta` for
+the community edition endpoints. Existing rows get a format when they are enriched again;
+edition lookups only read stored catalogue data.
 Admission failure uses the existing uncached empty-result fallback and records `search_miss`
 failure context in the wide event.
