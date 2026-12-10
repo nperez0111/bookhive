@@ -18,6 +18,7 @@ import { hydrateSearchResults, pageLocalCatalogIds } from "./catalogBooks";
 const BOOKHIVE = "bookhive.buzz";
 const GOODREADS = "goodreads.com";
 const ISBN13 = "isbn13";
+const ISBN13_PATTERN = /^97[89]\d{10}$/;
 
 function isbnCheckDigit(prefix: string, weight: (index: number) => number, modulus: number) {
   const sum = Array.from(prefix).reduce(
@@ -52,11 +53,14 @@ function editionRowIds(identifiers: readonly Identifier[]) {
   ];
   const hiveIds = values(BOOKHIVE);
   const goodreadsIds = values(GOODREADS);
-  const isbn13s = values(ISBN13).filter((value) => /^97[89]\d{10}$/.test(value));
-  const isbn10s = isbn13s.flatMap((value) => isbn10FromIsbn13(value) ?? []);
+  const isbn13s = values(ISBN13).filter((value) => ISBN13_PATTERN.test(value));
+  const isbnColumnValues = [
+    ...isbn13s,
+    ...isbn13s.flatMap((value) => isbn10FromIsbn13(value) ?? []),
+  ];
 
-  // An ISBN-10 in the legacy index is exposed as its canonical ISBN-13.
-  // Reverse that projection for indexed lookups without normalizing caller input.
+  // The isbn column can hold either format. Reverse the ISBN-10 projection
+  // for indexed lookups without normalizing caller input.
   const queries = [];
   if (hiveIds.length) {
     queries.push(
@@ -73,9 +77,9 @@ function editionRowIds(identifiers: readonly Identifier[]) {
       sql`SELECT hiveId FROM book_id_map WHERE isbn13 IN (SELECT value FROM json_each(${JSON.stringify(isbn13s)}))`,
     );
   }
-  if (isbn10s.length) {
+  if (isbnColumnValues.length) {
     queries.push(
-      sql`SELECT hiveId FROM book_id_map WHERE isbn IN (SELECT value FROM json_each(${JSON.stringify(isbn10s)}))`,
+      sql`SELECT hiveId FROM book_id_map WHERE isbn IN (SELECT value FROM json_each(${JSON.stringify(isbnColumnValues)}))`,
     );
   }
   if (!queries.length) return undefined;
@@ -98,9 +102,13 @@ function editionView(
     identifiers.push({ issuer: GOODREADS, value: indexed.goodreadsId });
   }
   const isbn13s = new Set<string>();
-  if (indexed?.isbn13 && /^97[89]\d{10}$/.test(indexed.isbn13)) isbn13s.add(indexed.isbn13);
-  const converted = indexed?.isbn ? isbn13FromIsbn10(indexed.isbn) : undefined;
-  if (converted) isbn13s.add(converted);
+  if (indexed?.isbn13 && ISBN13_PATTERN.test(indexed.isbn13)) isbn13s.add(indexed.isbn13);
+  if (indexed?.isbn) {
+    const isbn13 = ISBN13_PATTERN.test(indexed.isbn)
+      ? indexed.isbn
+      : isbn13FromIsbn10(indexed.isbn);
+    if (isbn13) isbn13s.add(isbn13);
+  }
   for (const value of isbn13s) identifiers.push({ issuer: ISBN13, value });
 
   const meta = normalizeBookMeta(book.meta);
@@ -156,7 +164,7 @@ export async function listBookEditions({
   const isbn10 = normalizeIsbn(q);
   const isbn = (isbn10 && isbn13FromIsbn10(isbn10)) || normalizeIsbn13(q);
   const hints =
-    isbn && /^97[89]\d{10}$/.test(isbn)
+    isbn && ISBN13_PATTERN.test(isbn)
       ? [...identifiers, { issuer: ISBN13, value: isbn }]
       : identifiers;
   const ids = await pageLocalCatalogIds({

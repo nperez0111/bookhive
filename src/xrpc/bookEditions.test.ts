@@ -164,6 +164,26 @@ describe("community book editions XRPC", () => {
     ]);
   });
 
+  it("round-trips an ISBN-13 stored only in the isbn column", async () => {
+    const identifier = { issuer: "isbn13", value: "9791090636071" };
+    await database.db
+      .insertInto("book_id_map")
+      .values({ hiveId: "bk_gamma", isbn: identifier.value, updatedAt: createdAt })
+      .execute();
+
+    for (const method of ["resolveEditions", "searchEditions"] as const) {
+      const { items } = await results(method, { identifiers: [identifier] });
+      expect(items.map(({ title }) => title)).toEqual(["Marsh Birds"]);
+      expect(items[0]?.identifiers).toContainEqual(identifier);
+      expect(
+        await results(method, { identifiers: [{ ...identifier, value: "979-1090636071" }] }),
+      ).toEqual({ items: [], hasMore: false });
+    }
+
+    const { items } = await results("searchEditions", { q: "979-1090636071" });
+    expect(items.map(({ title }) => title)).toEqual(["Marsh Birds"]);
+  });
+
   it("validates request bodies and pagination", async () => {
     for (const body of [{}, { q: " ", author: "\t" }]) {
       const response = await request("searchEditions", body);

@@ -393,7 +393,8 @@ that would require a wide-table lookup for every matching language value.
 
 The community edition procedures share `pageLocalCatalogIds` for rank and offset paging.
 `data/bookEditions.ts` adds indexed identifier matches to text candidates before paging,
-so one book is returned once even if several hints match. Legacy ISBN-10 values are
-exposed as ISBN-13; reverse that conversion for indexed resolution so a returned ISBN-13
-round-trips without normalizing the caller's exact identifier. The procedures fetch one
-extra ID for `hasMore` and hydrate only the requested page.
+so one book is returned once even if several hints match. Canonical ISBN-13 values
+round-trip through either indexed column (`isbn13` or `isbn`). Legacy ISBN-10 values
+in `isbn` are exposed as ISBN-13; reverse that conversion for indexed resolution
+without normalizing the caller's exact identifier. The procedures fetch one extra ID
+for `hasMore` and hydrate only the requested page.
