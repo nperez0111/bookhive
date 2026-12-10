@@ -1,5 +1,5 @@
 import type { InferOutput } from "@atcute/lexicons";
-import { isGenericUri } from "@atcute/lexicons/syntax";
+import { isGenericUri, isLanguageCode } from "@atcute/lexicons/syntax";
 import { sql } from "kysely";
 import type {
   Identifier,
@@ -19,6 +19,87 @@ const BOOKHIVE = "bookhive.buzz";
 const GOODREADS = "goodreads.com";
 const ISBN13 = "isbn13";
 const ISBN13_PATTERN = /^97[89]\d{10}$/;
+
+// Goodreads stores language names rather than tags. Keep script-specific labels
+// distinct, and omit unrecognized names instead of sending them as language codes.
+const LANGUAGE_TAGS = new Map([
+  ["arabic", "ar"],
+  ["bengali", "bn"],
+  ["chinese", "zh"],
+  ["chinese simplified", "zh-Hans"],
+  ["chinese traditional", "zh-Hant"],
+  ["czech", "cs"],
+  ["danish", "da"],
+  ["dutch", "nl"],
+  ["english", "en"],
+  ["finnish", "fi"],
+  ["french", "fr"],
+  ["german", "de"],
+  ["greek", "el"],
+  ["hebrew", "he"],
+  ["hindi", "hi"],
+  ["hungarian", "hu"],
+  ["indonesian", "id"],
+  ["italian", "it"],
+  ["japanese", "ja"],
+  ["korean", "ko"],
+  ["norwegian", "no"],
+  ["persian", "fa"],
+  ["polish", "pl"],
+  ["portuguese", "pt"],
+  ["romanian", "ro"],
+  ["russian", "ru"],
+  ["spanish", "es"],
+  ["swedish", "sv"],
+  ["thai", "th"],
+  ["turkish", "tr"],
+  ["ukrainian", "uk"],
+  ["vietnamese", "vi"],
+]);
+
+const EDITION_FORMATS = new Map([
+  ["hardcover", "physical"],
+  ["paperback", "physical"],
+  ["trade paperback", "physical"],
+  ["mass market paperback", "physical"],
+  ["ebook", "ebook"],
+  ["kindle edition", "ebook"],
+  ["audiobook", "audio"],
+  ["audible audio", "audio"],
+  ["audio cd", "audio"],
+]);
+
+function editionLanguage(value: string | null | undefined) {
+  const language = value?.trim();
+  if (!language) return undefined;
+  return (
+    LANGUAGE_TAGS.get(language.toLowerCase()) ??
+    (/^[a-z]{2,3}(?:-|$)/i.test(language) && isLanguageCode(language) ? language : undefined)
+  );
+}
+
+function editionSeries(value: string | null) {
+  if (!value) return undefined;
+  let series: { title?: unknown; position?: unknown } | null;
+  try {
+    series = JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+  if (typeof series?.title !== "string") return undefined;
+  const name = series.title.trim();
+  if (!name) return undefined;
+  const position =
+    typeof series.position === "string" || typeof series.position === "number"
+      ? String(series.position).trim()
+      : "";
+  const numeric = /^\d+(?:\.\d+)?$/.test(position);
+  return {
+    name,
+    position: numeric ? position : undefined,
+    display: numeric ? undefined : position || undefined,
+  };
+}
 
 function isbnCheckDigit(prefix: string, weight: (index: number) => number, modulus: number) {
   const sum = Array.from(prefix).reduce(
@@ -98,8 +179,15 @@ function editionView(
   const identifiers: Identifier[] = [
     { issuer: BOOKHIVE, value: book.id, url: isGenericUri(url) ? url : undefined },
   ];
-  if (indexed?.goodreadsId) {
-    identifiers.push({ issuer: GOODREADS, value: indexed.goodreadsId });
+  const goodreadsId = indexed?.goodreadsId;
+  if (goodreadsId) {
+    identifiers.push({
+      issuer: GOODREADS,
+      value: goodreadsId,
+      url: /^\d+$/.test(goodreadsId)
+        ? `https://www.goodreads.com/book/show/${goodreadsId}`
+        : undefined,
+    });
   }
   const isbn13s = new Set<string>();
   if (indexed?.isbn13 && ISBN13_PATTERN.test(indexed.isbn13)) isbn13s.add(indexed.isbn13);
@@ -112,13 +200,20 @@ function editionView(
   for (const value of isbn13s) identifiers.push({ issuer: ISBN13, value });
 
   const meta = normalizeBookMeta(book.meta);
+  const authors = new Set(parseAuthors(book.authors));
+  for (const author of meta.secondaryAuthors ?? []) {
+    if (!author.role || author.role === "Author") authors.add(author.name);
+  }
   return {
     title: book.title,
     identifiers,
-    contributors: parseAuthors(book.authors).map((displayName) => ({ displayName, role: "A01" })),
+    contributors: Array.from(authors, (displayName) => ({ displayName, role: "A01" })),
     coverUrl: cover && isGenericUri(cover) ? cover : undefined,
     createdAt: book.createdAt,
     description: book.description ?? undefined,
+    language: editionLanguage(book.language) ?? editionLanguage(meta.language),
+    series: editionSeries(book.series),
+    format: meta.format ? EDITION_FORMATS.get(meta.format.toLowerCase()) : undefined,
     pages: meta.numPages,
     publisher: meta.publisher ? { name: meta.publisher } : undefined,
     publishedDate:

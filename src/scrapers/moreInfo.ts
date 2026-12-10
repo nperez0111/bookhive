@@ -20,6 +20,7 @@ interface ParsedGoodreadsData {
       publicationYear: number;
       publisher: string;
       language: string;
+      format?: string | undefined;
       isbn?: string;
       isbn13?: string;
       numPages?: number;
@@ -125,6 +126,8 @@ function parseGoodreadsData(json: any): ParseResult {
             : 0,
           publisher: bookData.details?.publisher || "",
           language: bookData.details?.language?.name || "",
+          format:
+            typeof bookData.details?.format === "string" ? bookData.details.format : undefined,
           isbn: bookData.details?.isbn || undefined,
           isbn13: bookData.details?.isbn13 || undefined,
           numPages: bookData.details?.numPages || undefined,
