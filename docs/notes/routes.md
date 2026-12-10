@@ -68,6 +68,14 @@ original record keys. Worker progress messages await SSE acknowledgement, so slo
 cannot accumulate an unbounded cross-thread message queue. Remaining retained input/report
 limits and runtime resource counters are described in `memory-and-runtime.md`.
 
+### XRPC CORS (`src/xrpc/router.ts`)
+
+All `/xrpc/*` paths answer preflight before dispatch or authentication, with a wildcard
+origin and `GET`/`POST`. Browser clients can send `Authorization`, `Content-Type`,
+and the conditional/range headers used by file downloads. Responses, including XRPC
+errors, carry the wildcard origin header; file metadata headers are exposed. Browser
+credentialed requests are disabled, and methods retain their existing auth requirements.
+
 ### Account XRPC procedures (`src/xrpc/router.ts`)
 
 - `POST /xrpc/buzz.bookhive.resyncAccount` accepts strict JSON `{}`.
@@ -102,10 +110,6 @@ another response's cookie or error context. Authentication has its own caller st
   co-author credits, and recognized edition formats when available. They omit unknown
   optional metadata and keep publication dates at the precision the catalogue stores.
   Upstream schemas are vendored under `lexicons/community/lexicon/media/book/`.
-- Only these two exact paths have CORS middleware before XRPC dispatch. It answers
-  preflight without invoking a procedure and allows any origin, `POST`, and
-  `Content-Type`, with no credentials. POST results and XRPC errors carry the
-  same wildcard origin header.
 
 ### Mounted in `src/app.ts` (after `mainRouter`)
 

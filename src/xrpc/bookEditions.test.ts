@@ -133,10 +133,10 @@ describe("community book editions XRPC", () => {
       expect(preflight.status).toBe(204);
       expect(await preflight.text()).toBe("");
       expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
-      expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
-      expect(preflight.headers.get("access-control-allow-headers")?.toLowerCase()).toBe(
-        "content-type",
-      );
+      expect(preflight.headers.get("access-control-allow-methods")?.split(",")).toContain("POST");
+      expect(
+        preflight.headers.get("access-control-allow-headers")?.toLowerCase().split(","),
+      ).toContain("content-type");
       expect(preflight.headers.has("access-control-allow-credentials")).toBe(false);
 
       for (const [body, status] of [
@@ -155,18 +155,33 @@ describe("community book editions XRPC", () => {
     },
   );
 
-  it("does not grant CORS to unrelated XRPC methods", async () => {
+  it("grants CORS to other XRPC queries without changing authentication or non-XRPC routes", async () => {
     const { app } = xrpcReadApp({ db: database.db });
-    const path = "/xrpc/buzz.bookhive.getLanguages";
+    app.get("/healthcheck", (c) => c.text("OK"));
+    const path = "/xrpc/buzz.bookhive.getPersonalLibrary";
     const preflight = await app.request(path, {
       method: "OPTIONS",
-      headers: { origin, "access-control-request-method": "GET" },
+      headers: {
+        origin,
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "authorization",
+      },
     });
-    expect(preflight.status).toBe(405);
-    expect(preflight.headers.has("access-control-allow-origin")).toBe(false);
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+    expect(preflight.headers.get("access-control-allow-methods")?.split(",")).toContain("GET");
+    expect(
+      preflight.headers.get("access-control-allow-headers")?.toLowerCase().split(","),
+    ).toContain("authorization");
+    expect(preflight.headers.has("access-control-allow-credentials")).toBe(false);
     const response = await app.request(path, { headers: { origin } });
-    expect(response.status).toBe(200);
-    expect(response.headers.has("access-control-allow-origin")).toBe(false);
+    expect(response.status).toBe(401);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(response.headers.has("access-control-allow-credentials")).toBe(false);
+
+    const nonXrpc = await app.request("/healthcheck", { headers: { origin } });
+    expect(nonXrpc.status).toBe(200);
+    expect(nonXrpc.headers.has("access-control-allow-origin")).toBe(false);
   });
 
   it("resolves exact pairs across issuers, ignores URL and unknown identifiers, and pages deduplicated results", async () => {

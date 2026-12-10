@@ -2061,15 +2061,17 @@ export function createXrpcRouter<
     },
   });
 
-  // Preflight must finish before the XRPC router enforces each procedure's method.
-  const editionCors = cors({
-    origin: "*",
-    allowMethods: ["POST"],
-    allowHeaders: ["Content-Type"],
-    credentials: false,
-  });
-  app.use(`/xrpc/${CommunityLexiconMediaBookSearchEditions.mainSchema.nsid}`, editionCors);
-  app.use(`/xrpc/${CommunityLexiconMediaBookResolveEditions.mainSchema.nsid}`, editionCors);
+  // Preflight must finish before XRPC method dispatch and authentication.
+  app.use(
+    "/xrpc/*",
+    cors({
+      origin: "*",
+      allowMethods: ["GET", "POST"],
+      allowHeaders: ["Authorization", "Content-Type", "If-None-Match", "Range", "If-Range"],
+      exposeHeaders: ["ETag", "Accept-Ranges", "Content-Range", "Content-Disposition"],
+      credentials: false,
+    }),
+  );
 
   app.all("/xrpc/*", (c) =>
     requestStorage.run(
