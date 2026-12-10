@@ -1,4 +1,4 @@
-import { sql, type Expression, type SqlBool } from "kysely";
+import { sql, type Expression, type RawBuilder, type SqlBool } from "kysely";
 
 import type { Database } from "../db";
 import type { HiveBook, HiveId } from "../types";
@@ -223,22 +223,69 @@ export async function listBooksByGenre({
 // A bounded probe chooses the access path, never the set of eligible matches.
 const DIRECT_FTS_MATCHES = 512;
 
+function catalogMatchRowIds(
+  match: string | null,
+  additionalRowIds?: RawBuilder<{ rowid: number }>,
+) {
+  const textMatches = sql`SELECT rowid FROM hive_book_fts WHERE hive_book_fts MATCH ${match}`;
+  if (!additionalRowIds) return textMatches;
+  // The result query uses IN, so overlapping matches can only make the
+  // bounded probe choose the covering plan earlier.
+  return match ? sql`${textMatches} UNION ALL ${additionalRowIds}` : additionalRowIds;
+}
+
 export function buildFtsBookIdsQuery(
-  match: string,
+  match: string | null,
   limit: number,
   direct = false,
   language?: string,
+  offset = 0,
+  additionalRowIds?: RawBuilder<{ rowid: number }>,
 ) {
   return sql<{ id: HiveId }>`
     SELECT b.id FROM hive_book b
     ${direct ? sql`` : language ? sql`INDEXED BY idx_hive_book_stats` : sql`INDEXED BY idx_hive_book_search_rank`}
-    WHERE b.rowid IN (
-      SELECT rowid FROM hive_book_fts WHERE hive_book_fts MATCH ${match}
-    )
+    WHERE b.rowid IN (${catalogMatchRowIds(match, additionalRowIds)})
     ORDER BY ${language ? sql`CASE WHEN b.language = ${language} THEN 0 ELSE 1 END,` : sql``}
       b.ratingsCount DESC, b.rating DESC, b.id ASC
-    LIMIT ${limit}
+    LIMIT ${limit} OFFSET ${offset}
   `;
+}
+
+/** Page ranked row IDs without hydrating metadata. Additional matches are unioned before paging. */
+export async function pageLocalCatalogIds({
+  db,
+  match,
+  limit,
+  offset = 0,
+  language,
+  additionalRowIds,
+}: {
+  db: Database;
+  match: string | null;
+  limit: number;
+  offset?: number;
+  language?: string | undefined;
+  additionalRowIds?: RawBuilder<{ rowid: number }> | undefined;
+}): Promise<HiveId[]> {
+  if ((!match && !additionalRowIds) || limit <= 0) return [];
+  const candidates = await sql<{ rowid: number }>`
+    SELECT rowid FROM (${catalogMatchRowIds(match, additionalRowIds)})
+    LIMIT ${DIRECT_FTS_MATCHES + 1}
+  `.execute(db);
+  if (!candidates.rows.length) return [];
+
+  // Evaluate MATCH again: writes between the probe and selection must not
+  // leave stale rowids eligible after a title change.
+  const { rows } = await buildFtsBookIdsQuery(
+    match,
+    limit,
+    candidates.rows.length <= DIRECT_FTS_MATCHES,
+    language,
+    offset,
+    additionalRowIds,
+  ).execute(db);
+  return rows.map(({ id }) => id);
 }
 
 /**
@@ -263,27 +310,17 @@ export async function searchLocalCatalog({
   language?: string | undefined;
 }): Promise<HiveId[]> {
   const match = isUsefulFtsQuery(q) ? ftsMatchQuery(q) : null;
-  if (!match || limit <= 0) return [];
-
-  const candidates = (
-    await sql<{ rowid: number }>`
-    SELECT rowid FROM hive_book_fts WHERE hive_book_fts MATCH ${match}
-    LIMIT ${DIRECT_FTS_MATCHES + 1}
-  `.execute(db)
-  ).rows;
-  if (!candidates.length) return [];
-  // Evaluate MATCH again with the result query: writes between the probe and
-  // selection must not leave stale rowids eligible after a title change.
-  const { rows } = await buildFtsBookIdsQuery(
+  if (limit <= 0) return [];
+  const ids = await pageLocalCatalogIds({
+    db,
     match,
-    limit + exclude.length,
-    candidates.length <= DIRECT_FTS_MATCHES,
+    limit: limit + exclude.length,
     language,
-  ).execute(db);
+  });
 
   const skip = new Set(exclude);
   const out: HiveId[] = [];
-  for (const { id } of rows) {
+  for (const id of ids) {
     if (skip.has(id)) continue;
     out.push(id);
     if (out.length >= limit) break;

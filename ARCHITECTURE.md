@@ -99,6 +99,7 @@ only pagination, status codes, and wire field names stay in the adapter.
 | `communityStats.ts`    | `getCommunityStats` — `/`'s reader, tracked-book and recently-finished totals, SWR-cached inside the helper                                                                                                    |
 | `userShelves.ts`       | `listShelf`, `listAllUserBooks`, `getReadingCounts` — `/home`, `/my-books` and the profile shelf tabs                                                                                                          |
 | `catalogBooks.ts`      | `listBooksByAuthor`, `listBooksByGenre`, `hydrateSearchResults` — `/authors/:author`, `/explore/genres/:genre`, XRPC `getAuthorBooks`, the genre branch of XRPC `searchBooks`, `/search`                       |
+| `bookEditions.ts`      | `listBookEditions` — projects local catalogue rows and indexed identifiers for community XRPC `resolveEditions` and `searchEditions`; shares `catalogBooks` ranking and hydration                              |
 | `personalBooks.ts`     | `listPersonalBooks`, `getPersonalBookRow`, `personalBookView`, `shelfIdsForBooks` — the three OPDS acquisition feeds and four XRPC methods                                                                     |
 | `syncDocuments.ts`     | `listSyncDocuments`, `getSyncDocument`, `syncProgressView`, `parseSyncProgress` — both KOSync REST routes, both XRPC methods, `/library/sync/documents`                                                        |
 
