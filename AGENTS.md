@@ -131,11 +131,13 @@ Exemptions, limits and diagnostic caveats: `docs/notes/memory-and-runtime.md`.
 | `/og/*`                                                                         | `src/routes/og.tsx`              | OG images, no server cache                 |
 | `/kosync/*`                                                                     | `src/routes/sync/kosync.ts`      | KOReader sync                              |
 
-Shared helpers: `src/routes/lib.ts` (`cacheControl`, `searchBooks`, `refetchBooks`/`refetchBuzzes`/`refetchLists`, `syncFollowsIfNeeded`), `src/routes/syncCredentials.tsx` (KOSync/OPDS password, mounted at both `/settings/sync` and `/library/sync`), `src/routes/errorPage.tsx`'s `renderError(c, {status, ...})` — always use it rather than a bare `<ErrorPage>` render, since its `statusCode` prop is display-only and won't set the actual HTTP status.
+Shared helpers: `src/routes/lib.ts` (`cacheControl`, `searchBooks`, `refetchBooks`/`refetchBuzzes`/`refetchLists`, `refetchBooksAndBuzzes`, `syncFollowsIfNeeded`), `src/routes/syncCredentials.tsx` (KOSync/OPDS password, mounted at both `/settings/sync` and `/library/sync`), `src/routes/errorPage.tsx`'s `renderError(c, {status, ...})` — always use it rather than a bare `<ErrorPage>` render, since its `statusCode` prop is display-only and won't set the actual HTTP status.
 
 Settings → Book sync (`/refresh-books`) re-syncs books, then buzzes, alongside Popfeed shelves/items
 to repair missed Jetstream events. Incomplete scans report failure rather than successful refresh;
-login recovery remains nonblocking and logs failures. List ingestion/backfill/re-sync share `bookListUpsertSet`, including ranked
+login recovery remains nonblocking and logs failures. A completed book mirror permits buzz recovery
+even when its optional PDS backfill fails; errors still propagate after recovery (see the domain notes).
+List ingestion/backfill/re-sync share `bookListUpsertSet`, including ranked
 `itemOrder`; see `docs/notes/domain-rules-and-write-paths.md`.
 
 ## Server-Side Pages (`src/pages/`)

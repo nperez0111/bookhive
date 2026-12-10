@@ -167,6 +167,14 @@ Buzz pruning keeps every validated remote URI even when its book reference canno
 resolved; failure to hydrate a comment is not evidence of remote deletion. Book re-sync also
 narrows wire `hiveId` values before mirroring or scheduling identifier backfills.
 
+Login and manual refresh use `refetchBooksAndBuzzes`: only a completed book mirror scan/prune
+permits buzz recovery. A later optional `hiveBookUri` backfill failure is wrapped separately so
+buzzes still recover, then the operation rejects for truthful logging/manual-refresh failure.
+If buzz recovery also fails, both errors survive in an `AggregateError`. A book scan or mirror/prune
+failure still prevents buzz recovery. Successful backfill batches retain their acknowledged
+CID/record updates; failed batches are not retried or rewritten. Rate limiting and missing blobs
+have both rejected this optional path in production; neither means the completed book scan failed.
+
 ### Follow synchronization stages before committing
 
 `services/getFollows.ts` collects the remote follows before modifying the mirror. Full sync

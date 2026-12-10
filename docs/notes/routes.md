@@ -149,6 +149,10 @@ OAuth handle resolution.
 
 - `/refresh-books` → re-sync books, then buzzes, alongside Popfeed shelves/items from PDS (auth), linked from Settings → Book sync. This repairs missed Jetstream events without deleting/recreating shelves. Incomplete/failed scans return an error rather than a successful refresh; each collection prunes only after cursor exhaustion. Login runs these recovery scans without blocking and logs rejected work.
   Both sync operations settle before responding, including on failure; rejected syncs still produce a 500.
+  Login and manual refresh share `refetchBooksAndBuzzes`: a completed book mirror permits buzz
+  recovery even if its later optional `hiveBookUri` backfill fails. Backfill errors still reject
+  after buzz recovery (both errors are retained if buzzes also fail); failed book scans never
+  proceed to buzz recovery. See `domain-rules-and-write-paths.md`.
 - `/profile` → redirects to the resolved usable handle, with DID fallback on invalid/unavailable identity
 - `/profile/:handle` → `src/pages/profile.tsx` — profile, shelves, follow counts, lists, genre stats
 - `/profile/:handle/image` → redirect to avatar

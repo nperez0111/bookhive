@@ -210,6 +210,36 @@ export async function refetchBuzzes({ agent, ctx }: { agent: SessionClient; ctx:
   await pruneMirroredRecords({ db: ctx.db, table: "buzz", userDid: agent.did, keepUris: uris });
 }
 
+class BookBackfillError extends Error {
+  constructor(cause: unknown) {
+    super("Book mirror refreshed, but hiveBookUri backfill failed", { cause });
+    this.name = "BookBackfillError";
+  }
+}
+
+/**
+ * Buzz references need the completed book scan, not its optional PDS backfill.
+ * Still reject after recovery so login logs and manual refresh report failures.
+ */
+export async function refetchBooksAndBuzzes(options: { agent: SessionClient; ctx: AppContext }) {
+  let backfillError: BookBackfillError | undefined;
+  try {
+    await refetchBooks(options);
+  } catch (error) {
+    if (!(error instanceof BookBackfillError)) throw error;
+    backfillError = error;
+  }
+  try {
+    await refetchBuzzes(options);
+  } catch (error) {
+    if (backfillError) {
+      throw new AggregateError([backfillError, error], "Book backfill and buzz recovery failed");
+    }
+    throw error;
+  }
+  if (backfillError) throw backfillError;
+}
+
 export async function refetchBooks({ agent, ctx }: { agent: SessionClient; ctx: AppContext }) {
   if (!agent) {
     return;
@@ -326,55 +356,60 @@ export async function refetchBooks({ agent, ctx }: { agent: SessionClient; ctx: 
     keepUris: uris,
   });
 
-  // Backfill hiveBookUri on user's book records if any are missing it
-  if (booksNeedingHiveUri.length > 0) {
-    const hiveIds = [...new Set(booksNeedingHiveUri.map((b) => b.hiveId))];
-    const hiveBookRows = await ctx.db
-      .selectFrom("hive_book")
-      .select(["id", "hiveBookAtUri"])
-      .where("id", "in", hiveIds)
-      .execute();
-    const hiveBookUriMap = new Map(
-      hiveBookRows.filter((r) => r.hiveBookAtUri).map((r) => [r.id, r.hiveBookAtUri!]),
-    );
+  // Only failures after the authoritative mirror/prune can permit buzz recovery.
+  try {
+    // Backfill hiveBookUri on user's book records if any are missing it
+    if (booksNeedingHiveUri.length > 0) {
+      const hiveIds = [...new Set(booksNeedingHiveUri.map((b) => b.hiveId))];
+      const hiveBookRows = await ctx.db
+        .selectFrom("hive_book")
+        .select(["id", "hiveBookAtUri"])
+        .where("id", "in", hiveIds)
+        .execute();
+      const hiveBookUriMap = new Map(
+        hiveBookRows.filter((r) => r.hiveBookAtUri).map((r) => [r.id, r.hiveBookAtUri!]),
+      );
 
-    const writes = booksNeedingHiveUri
-      .filter((b) => hiveBookUriMap.has(b.hiveId))
-      .map((b) => ({
-        $type: "com.atproto.repo.applyWrites#update",
-        collection: ids.BuzzBookhiveBook,
-        rkey: b.rkey,
-        value: { ...b.record, hiveBookUri: hiveBookUriMap.get(b.hiveId) },
-      }));
+      const writes = booksNeedingHiveUri
+        .filter((b) => hiveBookUriMap.has(b.hiveId))
+        .map((b) => ({
+          $type: "com.atproto.repo.applyWrites#update",
+          collection: ids.BuzzBookhiveBook,
+          rkey: b.rkey,
+          value: { ...b.record, hiveBookUri: hiveBookUriMap.get(b.hiveId) },
+        }));
 
-    for (let i = 0; i < writes.length; i += 200) {
-      const batch = writes.slice(i, i + 200);
-      const response = await agent.post("com.atproto.repo.applyWrites", {
-        input: { repo: agent.did, writes: batch },
-      });
-      if (!response.ok) {
-        throw new Error(
-          `applyWrites hiveBookUri backfill failed: data=${JSON.stringify(response.data)}`,
-        );
-      }
-      // Mirror what we wrote onto the rows — a stale cid costs the next edit
-      // a CAS failure and a re-read.
-      const results =
-        (response.data as { results?: Array<{ uri?: string; cid?: string }> }).results ?? [];
-      // One transaction to avoid per-row autocommit overhead.
-      await ctx.db.transaction().execute(async (trx) => {
-        for (const [index, write] of batch.entries()) {
-          const result = results[index];
-          if (!result?.uri || !result.cid) continue;
-          await trx
-            .updateTable("user_book")
-            .set({ cid: result.cid, record: JSON.stringify(write.value) })
-            .where("uri", "=", result.uri)
-            .where("userDid", "=", agent.did)
-            .execute();
+      for (let i = 0; i < writes.length; i += 200) {
+        const batch = writes.slice(i, i + 200);
+        const response = await agent.post("com.atproto.repo.applyWrites", {
+          input: { repo: agent.did, writes: batch },
+        });
+        if (!response.ok) {
+          throw new Error(
+            `applyWrites hiveBookUri backfill failed: data=${JSON.stringify(response.data)}`,
+          );
         }
-      });
+        // Mirror what we wrote onto the rows — a stale cid costs the next edit
+        // a CAS failure and a re-read.
+        const results =
+          (response.data as { results?: Array<{ uri?: string; cid?: string }> }).results ?? [];
+        // One transaction to avoid per-row autocommit overhead.
+        await ctx.db.transaction().execute(async (trx) => {
+          for (const [index, write] of batch.entries()) {
+            const result = results[index];
+            if (!result?.uri || !result.cid) continue;
+            await trx
+              .updateTable("user_book")
+              .set({ cid: result.cid, record: JSON.stringify(write.value) })
+              .where("uri", "=", result.uri)
+              .where("userDid", "=", agent.did)
+              .execute();
+          }
+        });
+      }
     }
+  } catch (cause) {
+    throw new BookBackfillError(cause);
   }
 }
 

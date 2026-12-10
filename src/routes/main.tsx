@@ -29,8 +29,7 @@ import { createXrpcRouter } from "../xrpc/router";
 import { searchBooks } from "../services/searchBooks";
 import {
   ensureBookIdentifiersCurrent,
-  refetchBooks,
-  refetchBuzzes,
+  refetchBooksAndBuzzes,
   refetchLists,
   syncFollowsIfNeeded,
 } from "./lib";
@@ -76,7 +75,7 @@ export function mainRouter(deps: AppDeps): HonoServer {
     onLogin: async ({ agent, ctx }) => {
       if (!agent) return;
       void Promise.allSettled([
-        refetchBooks({ agent, ctx }).then(() => refetchBuzzes({ agent, ctx })),
+        refetchBooksAndBuzzes({ agent, ctx }),
         syncFollowsIfNeeded({ agent, ctx, logger: deps.logger }),
         refetchLists({ agent, ctx }),
       ]).then((results) => {

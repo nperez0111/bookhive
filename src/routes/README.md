@@ -6,7 +6,7 @@ Routes are split by domain and mounted with `app.route()`.
 
 - **`index.ts`** – Barrel: `mainRouter`, `createRouter`, `searchBooks`. Use `import { mainRouter, searchBooks } from "./routes"` or `"./routes/index"`.
 - **`main.tsx`** – Composes context, auth, jsx layout, images, methodOverride, then mounts domain routers and xrpc.
-- **`lib.ts`** – Shared helpers: `searchBooks`, `refetchBooks`, `refetchBuzzes`, `ensureBookIdentifiersCurrent`, `syncFollowsIfNeeded`.
+- **`lib.ts`** – Shared helpers: `searchBooks`, `refetchBooks`, `refetchBuzzes`, `refetchBooksAndBuzzes` (scan/backfill failure boundary), `ensureBookIdentifiersCurrent`, `syncFollowsIfNeeded`.
 - **`admin.ts`** – `/admin/export`. Mounted at `/admin` from `app.ts`.
 - **`import.ts`** – `/import/goodreads`, `/import/storygraph`, `/import/hardcover`. Mounted at `/import` from `app.ts`.
 - **`pages.tsx`** – `/`, `/.well-known/atproto-did`, `/app`, `/privacy-policy`, `/import`, `/genres`, `/genres/:genre`, `/authors/:author`. Mounted at `/` in main.
