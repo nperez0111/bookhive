@@ -108,6 +108,67 @@ async function results(method: "resolveEditions" | "searchEditions", body: objec
 }
 
 describe("community book editions XRPC", () => {
+  const origin = "http://127.0.0.1:3013";
+
+  it.each([
+    ["searchEditions", { q: "Star Maps" }, {}],
+    [
+      "resolveEditions",
+      { identifiers: [{ issuer: "bookhive.buzz", value: "bk_alpha" }] },
+      { identifiers: [] },
+    ],
+  ] as const)(
+    "allows browser preflight, success, and errors for %s",
+    async (method, valid, invalid) => {
+      const { app } = xrpcReadApp({ db: database.db });
+      const path = `/xrpc/community.lexicon.media.book.${method}`;
+      const preflight = await app.request(path, {
+        method: "OPTIONS",
+        headers: {
+          origin,
+          "access-control-request-method": "POST",
+          "access-control-request-headers": "content-type",
+        },
+      });
+      expect(preflight.status).toBe(204);
+      expect(await preflight.text()).toBe("");
+      expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+      expect(preflight.headers.get("access-control-allow-methods")).toBe("POST");
+      expect(preflight.headers.get("access-control-allow-headers")?.toLowerCase()).toBe(
+        "content-type",
+      );
+      expect(preflight.headers.has("access-control-allow-credentials")).toBe(false);
+
+      for (const [body, status] of [
+        [valid, 200],
+        [invalid, 400],
+      ] as const) {
+        const response = await app.request(path, {
+          method: "POST",
+          headers: { origin, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        expect(response.status).toBe(status);
+        expect(response.headers.get("access-control-allow-origin")).toBe("*");
+        expect(response.headers.has("access-control-allow-credentials")).toBe(false);
+      }
+    },
+  );
+
+  it("does not grant CORS to unrelated XRPC methods", async () => {
+    const { app } = xrpcReadApp({ db: database.db });
+    const path = "/xrpc/buzz.bookhive.getLanguages";
+    const preflight = await app.request(path, {
+      method: "OPTIONS",
+      headers: { origin, "access-control-request-method": "GET" },
+    });
+    expect(preflight.status).toBe(405);
+    expect(preflight.headers.has("access-control-allow-origin")).toBe(false);
+    const response = await app.request(path, { headers: { origin } });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("access-control-allow-origin")).toBe(false);
+  });
+
   it("resolves exact pairs across issuers, ignores URL and unknown identifiers, and pages deduplicated results", async () => {
     const identifiers = [
       { issuer: "isbn13", value: "9780441172719", url: "https://example.com/unrelated" },
