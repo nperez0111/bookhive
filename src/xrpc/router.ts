@@ -338,11 +338,20 @@ export function createXrpcRouter<
           message: "Supply q, title, author, or identifiers",
         });
       }
+      const ctx = getCtx();
+      const query = q?.trim();
+      const seedIds =
+        query && !title?.trim() && !author?.trim() && !identifiers?.length
+          ? (offset ?? 0) < MAX_SEARCH_CANDIDATES
+            ? await deps.searchBooks({ query, ctx })
+            : []
+          : undefined;
       return json(
         await listBookEditions({
-          db: getCtx().db,
+          db: ctx.db,
           origin: env.PUBLIC_URL,
           q,
+          seedIds,
           title,
           author,
           identifiers,

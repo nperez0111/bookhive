@@ -98,11 +98,14 @@ another response's cookie or error context. Authentication has its own caller st
 - `POST /xrpc/community.lexicon.media.book.resolveEditions` matches any exact
   `issuer`/`value` pair in the required `identifiers` array and ignores identifier URLs.
 - `POST /xrpc/community.lexicon.media.book.searchEditions` accepts `q`, `title`, `author`,
-  and `identifiers`. Broad text matches indexed titles and authors (or an ISBN);
-  title and author scope their matches to those fields. Exact identifier matches can
-  also qualify independently. Empty or whitespace-only searches return `InvalidQuery`.
-- Both are public local-catalogue reads and return `{items, hasMore}` in popularity order
-  with a stable ID tie-breaker. `offset` defaults to 0; `limit` defaults to 25 and is
+  and `identifiers`. Plain `q` searches use the same cached Goodreads-first discovery
+  and bounded local backfill as XRPC `searchBooks`, with local ISBN matching as well.
+  Structured searches use the local catalogue: `title` and `author` scope text matches
+  to those fields, and exact identifier matches can qualify independently.
+  Empty or whitespace-only searches return `InvalidQuery`.
+- Both are public and return `{items, hasMore}`. Structured searches and exact
+  resolution use local popularity order with a stable ID tie-breaker.
+  `offset` defaults to 0; `limit` defaults to 25 and is
   bounded to 1–100. Each item represents a canonical BookHive catalogue row, with its
   `bookhive.buzz` ID and any indexed `goodreads.com` or `isbn13` identifiers. The
   BookHive ID and numeric Goodreads ID include links to their respective book pages.

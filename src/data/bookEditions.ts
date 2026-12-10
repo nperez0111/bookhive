@@ -11,9 +11,9 @@ import { normalizeBookMeta } from "../core/bookMeta";
 import { ftsMatchQuery } from "../core/ftsQuery";
 import { coverImageUrl } from "../core/imageUrl";
 import type { Database } from "../db";
-import type { BookIdentifiersRow, HiveBook } from "../types";
+import type { BookIdentifiersRow, HiveBook, HiveId } from "../types";
 import { normalizeIsbn, normalizeIsbn13 } from "./bookIdentifiers";
-import { hydrateSearchResults, pageLocalCatalogIds } from "./catalogBooks";
+import { hydrateSearchResults, listSearchBooks, pageLocalCatalogIds } from "./catalogBooks";
 
 const BOOKHIVE = "bookhive.buzz";
 const GOODREADS = "goodreads.com";
@@ -223,11 +223,12 @@ function editionView(
   };
 }
 
-/** Both procedures page the same local edition views; no scraper or catalogue writes. */
+/** Project either ranked search results or local structured matches into edition views. */
 export async function listBookEditions({
   db,
   origin,
   q,
+  seedIds,
   title,
   author,
   identifiers = [],
@@ -237,24 +238,13 @@ export async function listBookEditions({
   db: Database;
   origin: string;
   q?: string | undefined;
+  seedIds?: HiveId[] | undefined;
   title?: string | undefined;
   author?: string | undefined;
   identifiers?: readonly Identifier[] | undefined;
   offset?: number | undefined;
   limit?: number | undefined;
 }): Promise<InferOutput<typeof editionResultsSchema>> {
-  const broad = ftsMatchQuery(q ?? "");
-  const titleMatch = ftsMatchQuery(title ?? "");
-  const authorMatch = ftsMatchQuery(author ?? "");
-  const match =
-    [
-      broad,
-      titleMatch && `{title rawTitle} : ${titleMatch}`,
-      authorMatch && `authors : ${authorMatch}`,
-    ]
-      .filter(Boolean)
-      .join(" AND ") || null;
-
   // Free-text search also accepts an ISBN; resolveEditions only takes exact pairs.
   const isbn10 = normalizeIsbn(q);
   const isbn = (isbn10 && isbn13FromIsbn10(isbn10)) || normalizeIsbn13(q);
@@ -262,22 +252,53 @@ export async function listBookEditions({
     isbn && ISBN13_PATTERN.test(isbn)
       ? [...identifiers, { issuer: ISBN13, value: isbn }]
       : identifiers;
-  const ids = await pageLocalCatalogIds({
-    db,
-    match,
-    additionalRowIds: editionRowIds(hints),
-    offset,
-    limit: limit + 1,
-  });
-  const pageIds = ids.slice(0, limit);
-  if (!pageIds.length) return { items: [], hasMore: false };
+  const additionalRowIds = editionRowIds(hints);
+  let books: HiveBook[];
+  let hasMore: boolean;
+  if (q && seedIds) {
+    ({ books, hasMore } = await listSearchBooks({
+      db,
+      q,
+      seedIds,
+      additionalRowIds,
+      offset,
+      limit,
+    }));
+  } else {
+    const broad = ftsMatchQuery(q ?? "");
+    const titleMatch = ftsMatchQuery(title ?? "");
+    const authorMatch = ftsMatchQuery(author ?? "");
+    const match =
+      [
+        broad,
+        titleMatch && `{title rawTitle} : ${titleMatch}`,
+        authorMatch && `authors : ${authorMatch}`,
+      ]
+        .filter(Boolean)
+        .join(" AND ") || null;
+    const ids = await pageLocalCatalogIds({
+      db,
+      match,
+      additionalRowIds,
+      offset,
+      limit: limit + 1,
+    });
+    books = await hydrateSearchResults({ db, ids: ids.slice(0, limit) });
+    hasMore = ids.length > limit;
+  }
+  if (!books.length) return { items: [], hasMore: false };
 
-  const [books, rows] = await Promise.all([
-    hydrateSearchResults({ db, ids: pageIds }),
-    db.selectFrom("book_id_map").selectAll().where("hiveId", "in", pageIds).execute(),
-  ]);
+  const rows = await db
+    .selectFrom("book_id_map")
+    .selectAll()
+    .where(
+      "hiveId",
+      "in",
+      books.map(({ id }) => id),
+    )
+    .execute();
   const indexed = new Map(rows.map((row) => [row.hiveId, row]));
   const publicOrigin = new URL(origin).origin;
   const items = books.map((book) => editionView(book, indexed.get(book.id), publicOrigin));
-  return { items, hasMore: items.length > 0 && ids.length > limit };
+  return { items, hasMore };
 }

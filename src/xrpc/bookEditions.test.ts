@@ -110,6 +110,38 @@ async function results(method: "resolveEditions" | "searchEditions", body: objec
 describe("community book editions XRPC", () => {
   const origin = "http://127.0.0.1:3013";
 
+  it("uses the general search result order before local author matches and keeps pagination stable", async () => {
+    await database.db
+      .updateTable("hive_book")
+      .set({ title: "Wonderland", rawTitle: "Wonderland", authors: "Lewis Carroll" })
+      .where("id", "=", "bk_alpha" as HiveId)
+      .execute();
+    await database.db
+      .updateTable("hive_book")
+      .set({ authors: "Alice Stone" })
+      .where("id", "=", "bk_beta" as HiveId)
+      .execute();
+    const queries: string[] = [];
+    const { app } = xrpcReadApp({ db: database.db }, async ({ query }) => {
+      queries.push(query);
+      return ["bk_alpha" as HiveId];
+    });
+    const search = async (offset: number) => {
+      const response = await app.request("/xrpc/community.lexicon.media.book.searchEditions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ q: "Alice", limit: 1, offset }),
+      });
+      expect(response.status).toBe(200);
+      const result = await response.json();
+      return { title: result.items[0]?.title, hasMore: result.hasMore };
+    };
+    expect(await search(0)).toEqual({ title: "Wonderland", hasMore: true });
+    expect(await search(1)).toEqual({ title: "Star Maps", hasMore: false });
+    expect(await search(1000)).toEqual({ title: undefined, hasMore: false });
+    expect(queries).toEqual(["Alice", "Alice"]);
+  });
+
   it.each([
     ["searchEditions", { q: "Star Maps" }, {}],
     [

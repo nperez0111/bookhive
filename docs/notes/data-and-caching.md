@@ -391,7 +391,8 @@ rank index. Both retain the bounded probe and all eligible FTS matches, and hydr
 only the selected page. Do not use the language-free rank index for language ranking:
 that would require a wide-table lookup for every matching language value.
 
-The community edition procedures share `pageLocalCatalogIds` for rank and offset paging.
+Plain `searchEditions` queries share the cached discovery seeds and bounded paging of
+XRPC `searchBooks`; structured edition searches and `resolveEditions` page local matches.
 `data/bookEditions.ts` adds indexed identifier matches to text candidates before paging,
 so one book is returned once even if several hints match. Canonical ISBN-13 values
 round-trip through either indexed column (`isbn13` or `isbn`). Legacy ISBN-10 values

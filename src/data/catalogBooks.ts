@@ -300,6 +300,7 @@ export async function searchLocalCatalog({
   limit = 20,
   exclude = [],
   language,
+  additionalRowIds,
 }: {
   db: Database;
   q: string;
@@ -308,6 +309,7 @@ export async function searchLocalCatalog({
   exclude?: HiveId[];
   /** Preference, not a filter. Apply before limiting for stable growing prefixes. */
   language?: string | undefined;
+  additionalRowIds?: RawBuilder<{ rowid: number }> | undefined;
 }): Promise<HiveId[]> {
   const match = isUsefulFtsQuery(q) ? ftsMatchQuery(q) : null;
   if (limit <= 0) return [];
@@ -316,6 +318,7 @@ export async function searchLocalCatalog({
     match,
     limit: limit + exclude.length,
     language,
+    additionalRowIds,
   });
 
   const skip = new Set(exclude);
@@ -344,6 +347,7 @@ export async function listSearchBooks({
   offset = 0,
   limit = 25,
   language,
+  additionalRowIds,
 }: {
   db: Database;
   q: string;
@@ -351,19 +355,27 @@ export async function listSearchBooks({
   offset?: number;
   limit?: number;
   language?: string | undefined;
-}): Promise<{ books: HiveBook[]; offset: number }> {
+  additionalRowIds?: RawBuilder<{ rowid: number }> | undefined;
+}): Promise<{ books: HiveBook[]; offset: number; hasMore: boolean }> {
   const start = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : MAX_SEARCH_CANDIDATES;
   const size = Number.isFinite(limit)
     ? Math.min(MAX_SEARCH_PAGE_SIZE, Math.max(0, Math.floor(limit)))
     : 0;
   if (start >= MAX_SEARCH_CANDIDATES || size === 0 || !q.trim()) {
-    return { books: [], offset: start };
+    return { books: [], offset: start, hasMore: false };
   }
   const end = Math.min(start + size, MAX_SEARCH_CANDIDATES);
   const seeds = [...new Set(seedIds)].slice(0, MAX_SEARCH_CANDIDATES);
-  const localIds = await searchLocalCatalog({ db, q, limit: end, exclude: seeds, language });
+  const localIds = await searchLocalCatalog({
+    db,
+    q,
+    limit: Math.min(end + 1, MAX_SEARCH_CANDIDATES),
+    exclude: seeds,
+    language,
+    additionalRowIds,
+  });
   const ids = [...seeds, ...localIds];
-  if (!ids.length) return { books: [], offset: start };
+  if (!ids.length) return { books: [], offset: start, hasMore: false };
 
   // Ranking needs only identity and language, never the wide catalogue rows.
   const candidates = await db
@@ -381,7 +393,11 @@ export async function listSearchBooks({
   });
   const pageIds = candidates.slice(start, end).map(({ id }) => id);
   const books = await hydrateSearchResults({ db, ids: pageIds });
-  return { books, offset: start + books.length };
+  return {
+    books,
+    offset: start + books.length,
+    hasMore: end < MAX_SEARCH_CANDIDATES && candidates.length > end,
+  };
 }
 
 /**
