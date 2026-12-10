@@ -322,7 +322,8 @@ Unstorage mounts: `search:` (in-memory LRU), `profile:` (per-process LRU, 10,000
 **XRPC list procedures**: `createList`, `updateList`, `deleteList`, `addToList`, `removeFromList`, `reorderList`.
 
 **Community book XRPC procedures**: `community.lexicon.media.book.resolveEditions` and
-`community.lexicon.media.book.searchEditions` are public, read-only catalogue POSTs. See
+`community.lexicon.media.book.searchEditions` are public, read-only catalogue POSTs with
+non-credentialed CORS scoped to their exact paths. See
 `docs/notes/routes.md` for identifiers, search and pagination.
 
 **XRPC account procedures**: `resyncAccount`, `deleteAccount` — require a live OAuth

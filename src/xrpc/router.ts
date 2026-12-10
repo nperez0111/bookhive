@@ -3,6 +3,7 @@
  * Uses @atcute/xrpc-server; context is passed via AsyncLocalStorage from Hono.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { cors } from "hono/cors";
 import { getIronSession } from "iron-session";
 import type { AppContext, Session } from "../context";
 import { evictCachedSessionClient, getSessionConfig } from "../auth/session";
@@ -2059,6 +2060,16 @@ export function createXrpcRouter<
       return json({ documents });
     },
   });
+
+  // Preflight must finish before the XRPC router enforces each procedure's method.
+  const editionCors = cors({
+    origin: "*",
+    allowMethods: ["POST"],
+    allowHeaders: ["Content-Type"],
+    credentials: false,
+  });
+  app.use(`/xrpc/${CommunityLexiconMediaBookSearchEditions.mainSchema.nsid}`, editionCors);
+  app.use(`/xrpc/${CommunityLexiconMediaBookResolveEditions.mainSchema.nsid}`, editionCors);
 
   app.all("/xrpc/*", (c) =>
     requestStorage.run(
