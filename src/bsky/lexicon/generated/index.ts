@@ -42,5 +42,8 @@ export * as BuzzBookhiveUpdateList from "./types/buzz/bookhive/updateList.js";
 export * as BuzzBookhiveUpdatePersonalShelf from "./types/buzz/bookhive/updatePersonalShelf.js";
 export * as BuzzBookhiveUploadPersonalBook from "./types/buzz/bookhive/uploadPersonalBook.js";
 export * as ComAtprotoRepoStrongRef from "./types/com/atproto/repo/strongRef.js";
+export * as CommunityLexiconMediaBookDefs from "./types/community/lexicon/media/book/defs.js";
+export * as CommunityLexiconMediaBookResolveEditions from "./types/community/lexicon/media/book/resolveEditions.js";
+export * as CommunityLexiconMediaBookSearchEditions from "./types/community/lexicon/media/book/searchEditions.js";
 export * as SocialPopfeedFeedList from "./types/social/popfeed/feed/list.js";
 export * as SocialPopfeedFeedListItem from "./types/social/popfeed/feed/listItem.js";

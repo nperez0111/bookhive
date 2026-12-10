@@ -54,7 +54,11 @@ import {
   BuzzBookhiveListSyncDocuments,
   BuzzBookhiveResyncAccount,
   BuzzBookhiveDeleteAccount,
+  CommunityLexiconMediaBookResolveEditions,
+  CommunityLexiconMediaBookSearchEditions,
 } from "../bsky/lexicon/generated/index.js";
+import { listBookEditions } from "../data/bookEditions";
+import { env } from "../env";
 import type {
   GetBookIdentifiersOutputSchema,
   GetBookOutputSchema,
@@ -307,6 +311,46 @@ export function createXrpcRouter<
       });
     };
   }
+
+  router.addProcedure(CommunityLexiconMediaBookResolveEditions, {
+    async handler({ input }) {
+      const { identifiers, offset, limit } = input;
+      return json(
+        await listBookEditions({
+          db: getCtx().db,
+          origin: env.PUBLIC_URL,
+          identifiers,
+          offset,
+          limit,
+        }),
+      );
+    },
+  });
+
+  router.addProcedure(CommunityLexiconMediaBookSearchEditions, {
+    async handler({ input }) {
+      const { q, title, author, identifiers, offset, limit } = input;
+      if (!q?.trim() && !title?.trim() && !author?.trim() && !identifiers?.length) {
+        throw new XRPCError({
+          status: 400,
+          error: "InvalidQuery",
+          message: "Supply q, title, author, or identifiers",
+        });
+      }
+      return json(
+        await listBookEditions({
+          db: getCtx().db,
+          origin: env.PUBLIC_URL,
+          q,
+          title,
+          author,
+          identifiers,
+          offset,
+          limit,
+        }),
+      );
+    },
+  });
 
   router.addProcedure(BuzzBookhiveResyncAccount, {
     auth: "pdsWrite",

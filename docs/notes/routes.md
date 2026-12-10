@@ -85,6 +85,20 @@ capabilities (`setRequestError`, `destroySession`) from one request-local store.
 Keep these capabilities request-bound: overlapping account requests must not write
 another response's cookie or error context. Authentication has its own caller store.
 
+### Community book XRPC procedures (`src/xrpc/router.ts`)
+
+- `POST /xrpc/community.lexicon.media.book.resolveEditions` matches any exact
+  `issuer`/`value` pair in the required `identifiers` array and ignores identifier URLs.
+- `POST /xrpc/community.lexicon.media.book.searchEditions` accepts `q`, `title`, `author`,
+  and `identifiers`. Broad text matches indexed titles and authors (or an ISBN);
+  title and author scope their matches to those fields. Exact identifier matches can
+  also qualify independently. Empty or whitespace-only searches return `InvalidQuery`.
+- Both are public local-catalogue reads and return `{items, hasMore}` in popularity order
+  with a stable ID tie-breaker. `offset` defaults to 0; `limit` defaults to 25 and is
+  bounded to 1–100. Each item represents a canonical BookHive catalogue row, with its
+  `bookhive.buzz` ID and any indexed `goodreads.com` or `isbn13` identifiers.
+  Upstream schemas are vendored under `lexicons/community/lexicon/media/book/`.
+
 ### Mounted in `src/app.ts` (after `mainRouter`)
 
 - `/sitemap.xml` → static sitemap

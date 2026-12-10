@@ -302,16 +302,16 @@ Unstorage mounts: `search:` (in-memory LRU), `profile:` (per-process LRU, 10,000
 
 ## AT Protocol / Bluesky
 
-| File                      | Purpose                                                                 |
-| ------------------------- | ----------------------------------------------------------------------- |
-| `src/bsky/ingester.ts`    | Book/buzz/list/item mirror + discovery backfill (worker)                |
-| `src/bsky/jetstream.ts`   | Jetstream v2 lifecycle, per-instance sequence checkpoints and reconnect |
-| `src/bsky/id-resolver.ts` | DID/handle resolution with caching                                      |
-| `src/bsky/bookLookup.ts`  | Book identifier lookup + transformation                                 |
-| `src/bsky/lexicon/`       | Generated types + validators from lexicon schemas                       |
-| `src/xrpc/router.ts`      | All `/xrpc/*` methods                                                   |
-| `lexicons/*.json`         | AT Protocol lexicon definitions (47 files)                              |
-| `lex.config.ts`           | Lexicon codegen config (`bun run lexgen`)                               |
+| File                      | Purpose                                                                    |
+| ------------------------- | -------------------------------------------------------------------------- |
+| `src/bsky/ingester.ts`    | Book/buzz/list/item mirror + discovery backfill (worker)                   |
+| `src/bsky/jetstream.ts`   | Jetstream v2 lifecycle, per-instance sequence checkpoints and reconnect    |
+| `src/bsky/id-resolver.ts` | DID/handle resolution with caching                                         |
+| `src/bsky/bookLookup.ts`  | Book identifier lookup + transformation                                    |
+| `src/bsky/lexicon/`       | Generated types + validators from lexicon schemas                          |
+| `src/xrpc/router.ts`      | All `/xrpc/*` methods                                                      |
+| `lexicons/**/*.json`      | AT Protocol lexicon definitions, including vendored community book schemas |
+| `lex.config.ts`           | Lexicon codegen config (`bun run lexgen`)                                  |
 
 **Records**: Books `buzz.bookhive.book`, buzzes `buzz.bookhive.buzz`, lists `social.popfeed.feed.list`/`.listItem`, follows `app.bsky.graph.follow`.
 
@@ -320,6 +320,10 @@ Unstorage mounts: `search:` (in-memory LRU), `profile:` (per-process LRU, 10,000
 `getFeed` paginates by `cursor`, not `page` (`page` stays accepted for old iOS builds — see `docs/notes/activity-feed.md`). `getProfile` deliberately returns `indexedAt` in the `createdAt` field on `activity`/`friendActivity` — don't "fix" this; the shape follows the lexicon, and the lexicon hasn't added `indexedAt` yet. `books` keeps its true `createdAt` for the app's labelled "Date Added" sort. Full reasoning: `docs/notes/activity-feed.md`.
 
 **XRPC list procedures**: `createList`, `updateList`, `deleteList`, `addToList`, `removeFromList`, `reorderList`.
+
+**Community book XRPC procedures**: `community.lexicon.media.book.resolveEditions` and
+`community.lexicon.media.book.searchEditions` are public, read-only catalogue POSTs. See
+`docs/notes/routes.md` for identifiers, search and pagination.
 
 **XRPC account procedures**: `resyncAccount`, `deleteAccount` — require a live OAuth
 session (`pdsWrite`), never service auth alone. Deletion confirms the current handle,
