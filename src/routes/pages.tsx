@@ -17,6 +17,7 @@ import { Home } from "../pages/home";
 import { FeedPage } from "../pages/feed";
 import { AppPage } from "../pages/app";
 import { Layout } from "../pages/layout";
+import { MARKETING_PAGE_STYLES } from "../lib/manifest";
 import { LibraryImport } from "../pages/import";
 import { Explore } from "../pages/explore";
 import { GenresDirectory } from "../pages/genres";
@@ -107,6 +108,8 @@ const app = new Hono<AppEnv>()
     return c.html(
       <Layout
         assetUrls={c.get("assetUrls")}
+        pageStyles={MARKETING_PAGE_STYLES["/app"]}
+        hydrate={false}
         url={c.req.url}
         title="BookHive for iPhone & iPad | Track, Discover & Share Books"
         description="Track your reading, rate and review books, discover genres and authors, share public shelves, and manage a private ebook library with BookHive for iPhone and iPad."

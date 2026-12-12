@@ -53,10 +53,10 @@ export const authorsDisplay = displayAuthors;
 
 // --- Shared sub-components ---
 
-export const CoverImage: FC<{ book: BookCardData; class?: string }> = ({
-  book,
-  class: className,
-}) => {
+export const CoverImage: FC<{
+  book: Pick<BookCardData, "hiveId" | "title" | "cover" | "thumbnail">;
+  class?: string;
+}> = ({ book, class: className }) => {
   if (book.cover || book.thumbnail) {
     return (
       <img

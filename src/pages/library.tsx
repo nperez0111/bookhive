@@ -292,7 +292,7 @@ const LibraryDialog: FC<{
       </div>
       <button
         type="button"
-        class="text-muted-foreground hover:text-foreground -mt-1 shrink-0 rounded-full px-2 text-xl leading-none"
+        class="icon-action inline-flex -mt-1 text-xl"
         aria-label="Close"
         onclick="this.closest('dialog').close()"
       >
@@ -383,7 +383,7 @@ export const LibraryPage: FC<{
         <div class="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            class="btn btn-secondary min-h-10"
+            class="btn btn-outline min-h-10"
             onclick="document.getElementById('ereader-dialog').showModal()"
           >
             Connect e-reader

@@ -585,9 +585,9 @@ const ShelvesListPage: FC<{
   previewsByList: Map<string, ShelfPreviewItem[]>;
 }> = ({ handle, lists, isOwnProfile, profile, previewsByList }) => {
   return (
-    <div class="space-y-6 px-4 lg:px-8">
-      <div class="flex items-center justify-between">
-        <div>
+    <div class="min-w-0 space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0 [overflow-wrap:anywhere]">
           <h1 class="text-2xl font-bold text-foreground">
             {isOwnProfile ? "My Shelves" : `@${handle}'s Shelves`}
           </h1>
@@ -595,7 +595,7 @@ const ShelvesListPage: FC<{
             {lists.length} {lists.length === 1 ? "shelf" : "shelves"}
           </p>
         </div>
-        {isOwnProfile && (
+        {isOwnProfile && lists.length > 0 && (
           <a href="/shelves/new" class="btn btn-primary">
             New Shelf
           </a>
@@ -608,7 +608,7 @@ const ShelvesListPage: FC<{
             {isOwnProfile ? "You haven't created any shelves yet." : "No shelves to show."}
           </p>
           {isOwnProfile && (
-            <a href="/shelves/new" class="btn btn-primary mt-4 inline-block">
+            <a href="/shelves/new" class="btn btn-primary mt-4">
               Create your first shelf
             </a>
           )}
@@ -644,7 +644,7 @@ export const ShelfCard: FC<{
   previewCovers?: ShelfPreviewItem[];
 }> = ({ name, description, itemCount, href, ordered, previewCovers }) => {
   return (
-    <div class="card flex flex-col gap-3 overflow-visible p-5">
+    <div class="flex min-w-0 flex-col gap-3 border-b border-border py-5 last:border-0 [overflow-wrap:anywhere]">
       <a href={href} class="group flex items-start justify-between gap-2">
         <h3 class="text-lg font-semibold text-foreground group-hover:text-primary line-clamp-1">
           {name}
@@ -654,7 +654,7 @@ export const ShelfCard: FC<{
       {description && <p class="text-sm text-muted-foreground line-clamp-2">{description}</p>}
 
       {previewCovers && previewCovers.length > 0 && (
-        <div class="flex gap-3 overflow-visible">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,5rem),1fr))] gap-3">
           {previewCovers.map((item, i) => {
             const bookData: BookCardData = {
               hiveId: item.hiveId,
@@ -666,7 +666,7 @@ export const ShelfCard: FC<{
             };
 
             return (
-              <div key={i} class="w-20 shrink-0">
+              <div key={i} class="min-w-0">
                 <BookCard variant="dense" book={bookData} />
               </div>
             );

@@ -40,23 +40,12 @@ export const Explore: FC<ExploreProps> = async ({ lang, languages }) => {
 
   return (
     <div class="bg-background -mx-4 -my-4 min-h-full px-4 py-6 lg:-mx-6 lg:-my-6 lg:px-6 lg:py-8">
-      <div class="mx-auto max-w-5xl space-y-10">
-        <nav class="text-muted-foreground flex items-center gap-2 text-sm" aria-label="Breadcrumb">
-          <a
-            href="/"
-            class="min-h-10 inline-flex items-center hover:text-foreground transition-colors"
-          >
-            Home
-          </a>
-          <span aria-hidden="true">›</span>
-          <span class="text-foreground font-medium">Discover</span>
-        </nav>
-
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div class="discovery-room mx-auto max-w-5xl space-y-8">
+        <div class="discover-banner flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 class="text-3xl font-bold tracking-tight text-foreground lg:text-4xl">Discover</h1>
             <p class="text-muted-foreground mt-2 text-base">
-              Discover your next read by genre or author.
+              Find your next read by genre or author.
             </p>
           </div>
           <LanguageSelect
@@ -67,92 +56,103 @@ export const Explore: FC<ExploreProps> = async ({ lang, languages }) => {
           />
         </div>
 
-        <section>
-          <div class="mb-3 flex items-baseline justify-between">
-            <h2 class="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-              Top Genres
-            </h2>
-            <a
-              href={buildUrl("/explore/genres", { lang })}
-              class="min-h-10 inline-flex items-center text-primary hover:text-primary/80 text-sm transition-colors"
-            >
-              See all genres →
+        {!genres.length && !topAuthors.length && (
+          <div class="card empty">
+            <img src="/bookbee.svg" width="84" height="78" alt="" />
+            <h2 class="empty-title">No charts yet</h2>
+            <p class="empty-description">
+              There aren’t enough books here to rank genres and authors yet. Try searching by title
+              or author instead.
+            </p>
+            <a class="btn btn-primary min-h-10" href="/search" data-open-search>
+              Search books
             </a>
           </div>
-          <div class="grid grid-cols-3 gap-3 sm:grid-cols-6">
-            {genres.map((genre) => (
+        )}
+        {genres.length > 0 && (
+          <section>
+            <div class="mb-3 flex items-baseline justify-between">
+              <h2 class="text-foreground text-2xl font-bold">Top Genres</h2>
               <a
-                href={buildUrl(`/explore/genres/${encodeURIComponent(genre.genre)}`, { lang })}
-                class="card group flex flex-col items-center gap-1 p-4 text-center transition-[transform,box-shadow] duration-150 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.96]"
-                style={`--genre-name: ${viewTransitionName("genre", genre.genre)}`}
+                href={buildUrl("/explore/genres", { lang })}
+                class="min-h-10 inline-flex items-center text-primary hover:text-primary/80 text-sm transition-colors"
               >
-                {/* A large low-opacity watermark got sliced by overflow-hidden and read as a rendering artifact, so this is a plain icon instead. */}
-                <span class="text-2xl leading-none select-none" aria-hidden="true">
-                  {getEmoji(genre.genre)}
-                </span>
-                <div class="text-xl font-bold tabular-nums text-primary/70 group-hover:text-primary">
-                  {formatCount(genre.count)}
-                </div>
-                <p class="genre-name w-full truncate text-xs font-medium text-foreground group-hover:text-primary">
-                  {genre.genre}
-                </p>
+                See all genres →
               </a>
-            ))}
-          </div>
-        </section>
-
-        <section>
-          <div class="mb-3 flex items-baseline justify-between">
-            <h2 class="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
-              Top Authors
-            </h2>
-            <a
-              href={buildUrl("/explore/authors", { lang })}
-              class="min-h-10 inline-flex items-center text-primary hover:text-primary/80 text-sm transition-colors"
-            >
-              See all authors →
-            </a>
-          </div>
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {topAuthors.map((author) => (
-              <a
-                href={buildUrl(`/authors/${encodeURIComponent(author.author)}`, { lang })}
-                class="card group flex items-center gap-3 p-4 transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-md active:scale-[0.96]"
-              >
-                {author.thumbnail ? (
-                  <img
-                    src={sourceCoverImageUrl(author.thumbnail)}
-                    alt=""
-                    class="h-16 w-12 shrink-0 rounded object-cover shadow-sm outline outline-1 outline-black/10 -outline-offset-1 dark:outline-white/10"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div class="bg-muted flex h-16 w-12 shrink-0 items-center justify-center rounded">
-                    <span class="text-muted-foreground text-lg font-bold">
-                      {author.author[0]?.toUpperCase() ?? "?"}
-                    </span>
+            </div>
+            <div class="genre-picks">
+              {genres.map((genre) => (
+                <a
+                  href={buildUrl(`/explore/genres/${encodeURIComponent(genre.genre)}`, { lang })}
+                  class="focus-ring group flex flex-col items-center gap-1 text-center transition-[translate,box-shadow] duration-150 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.96]"
+                  style={`--genre-name: ${viewTransitionName("genre", genre.genre)}`}
+                >
+                  {/* A large low-opacity watermark got sliced by overflow-hidden and read as a rendering artifact, so this is a plain icon instead. */}
+                  <span class="text-2xl leading-none select-none" aria-hidden="true">
+                    {getEmoji(genre.genre)}
+                  </span>
+                  <p class="genre-name mt-1 text-sm font-semibold text-foreground">{genre.genre}</p>
+                  <div class="text-xs tabular-nums text-muted-foreground">
+                    {formatCount(genre.count)} books
                   </div>
-                )}
-                <div class="min-w-0">
-                  <p class="truncate text-sm font-semibold leading-tight text-foreground group-hover:text-primary">
-                    {author.author}
-                  </p>
-                  <p class="text-muted-foreground mt-1 text-xs tabular-nums">
-                    {formatCount(author.bookCount)} books
-                  </p>
-                  {author.avgRating && (
-                    <div class="mt-0.5 flex items-center gap-1">
-                      <StarDisplay rating={author.avgRating} size="sm" class="flex" />
-                      <span class="text-muted-foreground text-xs tabular-nums">
-                        {author.avgRating.toFixed(1)}
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {topAuthors.length > 0 && (
+          <section>
+            <div class="mb-3 flex items-baseline justify-between">
+              <h2 class="text-foreground text-2xl font-bold">Top Authors</h2>
+              <a
+                href={buildUrl("/explore/authors", { lang })}
+                class="min-h-10 inline-flex items-center text-primary hover:text-primary/80 text-sm transition-colors"
+              >
+                See all authors →
+              </a>
+            </div>
+            <div class="author-picks">
+              {topAuthors.map((author) => (
+                <a
+                  href={buildUrl(`/authors/${encodeURIComponent(author.author)}`, { lang })}
+                  class="focus-ring group flex items-center gap-4 transition-[translate,box-shadow] hover:-translate-y-0.5 hover:shadow-md active:scale-[0.96]"
+                >
+                  {author.thumbnail ? (
+                    <img
+                      src={sourceCoverImageUrl(author.thumbnail)}
+                      alt=""
+                      class="author-cover shrink-0 rounded object-cover outline outline-1 outline-black/10 -outline-offset-1 dark:outline-white/10"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div class="author-cover bg-muted flex shrink-0 items-center justify-center rounded">
+                      <span class="text-muted-foreground text-lg font-bold">
+                        {author.author[0]?.toUpperCase() ?? "?"}
                       </span>
                     </div>
                   )}
-                </div>
-              </a>
-            ))}
-          </div>
-        </section>
+                  <div class="min-w-0">
+                    <p class="text-base font-semibold leading-tight text-foreground group-hover:text-primary">
+                      {author.author}
+                    </p>
+                    <p class="text-muted-foreground mt-1 text-xs tabular-nums">
+                      {formatCount(author.bookCount)} books
+                    </p>
+                    {author.avgRating && (
+                      <div class="mt-0.5 flex items-center gap-1">
+                        <StarDisplay rating={author.avgRating} size="sm" class="flex" />
+                        <span class="text-muted-foreground text-xs tabular-nums">
+                          {author.avgRating.toFixed(1)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

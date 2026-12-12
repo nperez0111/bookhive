@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import type { Database as Sqlite } from "bun:sqlite";
-import { BookFields, type Database } from "../db";
+import type { Database } from "../db";
 import { createTestDb } from "../test/db";
-import { buildRecentActivityQuery } from "./landingHighlights";
+import { recentCandidates, recentActivity } from "./landingHighlights";
 
 let db: Database;
 let sqlite: Sqlite;
@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 it("limits the creation-date index scan before joining books", async () => {
-  const query = buildRecentActivityQuery(db, 10).compile();
+  const query = recentCandidates(db).compile();
   const plan = (
     sqlite.query(`EXPLAIN QUERY PLAN ${query.sql}`).all(...(query.parameters as never[])) as {
       detail: string;
@@ -35,15 +35,14 @@ it("limits the creation-date index scan before joining books", async () => {
       ],
     );
   }
-  const expected = await db
-    .selectFrom("user_book")
-    .leftJoin("hive_book", "user_book.hiveId", "hive_book.id")
-    .select(BookFields)
-    .orderBy("user_book.createdAt", "desc")
-    .orderBy("user_book.uri", "desc")
-    .limit(10)
-    .execute();
-  expect(await buildRecentActivityQuery(db, 10).execute()).toEqual(expected);
-  expect(expected[0]?.uri).toBe("at://test/14");
-  expect(expected[0]?.cover).toBeNull();
+  // A single burst must not push an older reader out of the preview.
+  sqlite.exec(`UPDATE user_book SET userDid = 'did:plc:other' WHERE uri = 'at://test/00'`);
+  const rows = await recentActivity(db);
+  expect(rows.map((row) => row.uri)).toEqual([
+    "at://test/14",
+    "at://test/13",
+    "at://test/12",
+    "at://test/00",
+  ]);
+  expect(rows[0]).toMatchObject({ title: "Title", cover: null, thumbnail: null });
 });

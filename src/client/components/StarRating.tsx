@@ -30,49 +30,25 @@ export const StarRating: FC<StarRatingProps> = ({ initialRating = 0, onChange })
   useEffect(() => setRating(initialRating), [initialRating]);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
 
   const calculateRatingFromEvent = (event: MouseEvent): number => {
     if (!containerRef.current) return 0;
 
     const rect = containerRef.current.getBoundingClientRect();
-    const starWidth = rect.width / 5;
-    const x = event.clientX - rect.left;
-
-    const starIndex = Math.floor(x / starWidth);
-    const starPosition = (x % starWidth) / starWidth;
-
-    let newRating = starIndex * 2;
-    if (starPosition > 0) {
-      newRating += starPosition < 0.5 ? 1 : 2;
-    }
-
-    return Math.max(0, Math.min(10, newRating));
+    const fraction = (event.clientX - rect.left) / rect.width;
+    return Math.max(1, Math.min(10, Math.floor(fraction * 10) + 1));
   };
 
   const handleMouseMove = (event: MouseEvent) => {
-    if (!isDragging) {
-      setHoverRating(calculateRatingFromEvent(event));
-    }
+    setHoverRating(calculateRatingFromEvent(event));
   };
 
-  const handleMouseLeave = () => {
-    if (!isDragging) {
-      setHoverRating(null);
-    }
-  };
-
-  const handleMouseDown = (event: MouseEvent) => {
+  const handleClick = (event: MouseEvent) => {
     const newRating = calculateRatingFromEvent(event);
-    // A click on the leftmost sliver computes 0, which consumers treat as "no change" — bail rather than painting it, or the widget strands at empty since the prop never moves back.
     if (!newRating) return;
-    setIsDragging(true);
+    setHoverRating(null);
     setRating(newRating);
     onChange?.(newRating);
-  };
-
-  const handleMouseUp = () => {
-    setIsDragging(false);
   };
 
   const displayRating = hoverRating ?? rating;
@@ -82,31 +58,26 @@ export const StarRating: FC<StarRatingProps> = ({ initialRating = 0, onChange })
     <div className="flex items-center gap-3">
       <div
         ref={containerRef}
-        className="inline-flex cursor-pointer items-center space-x-1 select-none"
+        className="inline-flex min-h-10 cursor-pointer items-center select-none"
         onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-        onMouseDown={handleMouseDown}
-        onMouseUp={handleMouseUp}
+        onMouseLeave={() => setHoverRating(null)}
+        onClick={handleClick}
       >
         {stars.map((type, index) => (
-          // One element, not three near-identical branches: the half star is the full one with a 50/50 gradient fill, and "empty" is just a colour.
           <svg
             key={index}
-            className={`h-8 w-8 transition-colors duration-150 ${
-              type === "empty" ? "text-muted-foreground/35" : "text-accent"
-            }`}
+            className="pointer-events-none size-9 text-muted-foreground/35"
             fill="currentColor"
             viewBox="0 0 24 24"
           >
-            {type === "half" && (
-              <defs>
-                <linearGradient id={`half-${index}`}>
-                  <stop offset="50%" stopColor="currentColor" />
-                  <stop offset="50%" stopColor="#d1d5dc" />
-                </linearGradient>
-              </defs>
-            )}
-            <path {...(type === "half" ? { fill: `url(#half-${index})` } : {})} d={STAR_PATH} />
+            <path d={STAR_PATH} />
+            <path
+              className="text-amber-500"
+              d={STAR_PATH}
+              style={{
+                clipPath: `inset(0 ${type === "full" ? 0 : type === "half" ? 50 : 100}% 0 0)`,
+              }}
+            />
           </svg>
         ))}
       </div>

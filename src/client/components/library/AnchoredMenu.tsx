@@ -2,8 +2,7 @@ import { useEffect, useRef, type FC, type PropsWithChildren } from "hono/jsx/dom
 
 // Plain `absolute`-inside-`relative` placement, not the Popover API — a popover's top-layer breaks anchoring outside Chromium's CSS anchor positioning; both were tried and reverted.
 
-const DEFAULT_TRIGGER_CLASS =
-  "inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground active:scale-[0.96]";
+const DEFAULT_TRIGGER_CLASS = "icon-action inline-flex";
 
 /** Focus ring + "stay visible while open", appended to whatever `triggerClass` gives us. */
 const TRIGGER_STATE_CLASS =
@@ -143,15 +142,11 @@ export const MenuConfirm: FC<{
     <div data-menu-panel class={PANEL_CLASS}>
       <div class="w-56 max-w-full rounded-md border border-border bg-popover p-3 shadow-md">
         <p class="text-xs text-muted-foreground">{description}</p>
-        <div class="mt-2 flex items-center gap-3">
-          <button
-            type="reset"
-            class="text-xs font-medium text-destructive hover:underline"
-            onClick={onConfirm}
-          >
+        <div class="mt-2 flex flex-wrap items-center gap-1">
+          <button type="reset" class="btn btn-destructive btn-sm" onClick={onConfirm}>
             {confirmLabel}
           </button>
-          <button type="reset" class="text-xs text-muted-foreground hover:underline">
+          <button type="reset" class="btn btn-ghost btn-sm">
             Cancel
           </button>
         </div>

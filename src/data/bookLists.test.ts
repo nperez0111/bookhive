@@ -5,6 +5,7 @@ import {
   buildShelfPreviewsQuery,
   getShelfMetadata,
   listShelfPreviews,
+  listBookShelfPreviews,
   listShelfSummaries,
 } from "./bookLists";
 
@@ -132,6 +133,17 @@ test("empty, nine, ten and eleven-item shelves use URI ascending for equal-date 
     }
   }
   expect(await listShelfPreviews({ db, userDid: "did:plc:absent" })).toEqual([]);
+});
+
+test("book detail previews only the requested shelves and bounds the recent items", async () => {
+  const uris = seed(Array(14).fill(8));
+  const previews = await listBookShelfPreviews(fixture.db, uris.slice(1));
+  expect(previews).toHaveLength(48);
+  expect(new Set(previews.map((row) => row.listUri))).toEqual(new Set(uris.slice(1, 13)));
+  expect(previews.filter((row) => row.listUri === uris[1]).map((row) => row.embeddedTitle)).toEqual(
+    ["Embedded 7", "Embedded 6", "Embedded 5", "Embedded 4"],
+  );
+  expect(await listBookShelfPreviews(fixture.db, [])).toEqual([]);
 });
 
 test("preview plan limits covering ID probes before catalogue hydration", async () => {

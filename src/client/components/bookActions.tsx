@@ -60,10 +60,8 @@ export const RatingSelect: FC<{
 export const DeleteButton: FC<{ onDelete: () => void }> = ({ onDelete }) => (
   <button
     type="button"
-    // min-h-10/min-w-10 is the house tap-target floor; p-2 around a 16px icon
-    // was a 32px hit area. The table row is ~73px tall (the stacked date
-    // inputs set it), so the larger target costs no row height.
-    className="focus-ring inline-flex min-h-10 min-w-10 items-center justify-center rounded-md text-destructive transition-[color,background-color] duration-150 hover:bg-destructive/10 hover:text-destructive/80"
+    aria-label="Delete book from library"
+    className="icon-action btn-danger inline-flex"
     title="Delete book from library"
     onClick={onDelete}
   >

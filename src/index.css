@@ -63,24 +63,27 @@
 }
 
 :root {
-  --primary: rgb(217 119 6); /* amber-600 */
-  --primary-foreground: rgb(255 251 235); /* amber-50 */
-  --secondary: rgb(146 64 14); /* amber-800 */
-  --secondary-foreground: rgb(254 243 199); /* amber-100 */
-  --accent: rgb(251 191 36); /* amber-400 */
-  --accent-foreground: #271e19;
-  --background: rgb(249 234 188); /* sand */
-  --foreground: rgb(28 25 23); /* stone-900 */
-  --card: rgb(254 252 232); /* yellow-50 */
-  --card-foreground: rgb(28 25 23);
-  --muted: rgb(254 249 195); /* yellow-100 */
-  --muted-foreground: rgb(120 113 108); /* stone-500 */
-  --border: rgb(229 213 160); /* sand-dark variant */
-  --input: rgb(229 213 160);
-  --ring: rgb(217 119 6); /* amber-600 */
-  --destructive: rgb(220 38 38); /* red-600 */
-  --popover: rgb(255 255 255);
-  --popover-foreground: rgb(28 25 23);
+  --display: var(--font-sans);
+  --butter: #fff0bd;
+  --mint: #dcefe5;
+  --primary: #aa500b;
+  --primary-foreground: #fffaf0;
+  --secondary: #346959;
+  --secondary-foreground: white;
+  --accent: #ffcb42;
+  --accent-foreground: #352117;
+  --background: #fffaee;
+  --foreground: #352117;
+  --card: #fffefa;
+  --card-foreground: var(--foreground);
+  --muted: #f8efd9;
+  --muted-foreground: #705d50;
+  --border: #e9ddc7;
+  --input: #d8cab4;
+  --ring: #b75f10;
+  --destructive: #bb3026;
+  --popover: #fffefa;
+  --popover-foreground: var(--foreground);
 }
 
 .dark {
@@ -96,7 +99,9 @@
   --card-foreground: #f5eddf;
   --muted: #382b23;
   --muted-foreground: #c2b3a2;
-  --border: #f0ae6f;
+  --border: #554236;
+  --mint: #253f37;
+  --butter: #47351e;
   --input: #554236;
   --ring: rgb(245 158 11); /* amber-500 */
   --destructive: rgb(239 68 68); /* red-500 */
@@ -236,8 +241,9 @@ body {
 
 /* Sidebar structure and nav (all breakpoints where sidebar is visible) */
 .sidebar {
-  @apply border-border bg-background text-foreground flex flex-col border-r;
+  @apply border-border bg-card text-foreground flex flex-col border-r;
   padding: 1rem 0;
+  overflow-y: auto;
 }
 
 .sidebar header {
@@ -251,10 +257,12 @@ body {
 .sidebar header span {
   @apply text-foreground font-semibold;
   white-space: nowrap;
+  font: 700 1.55rem var(--display);
+  letter-spacing: -0.035em;
 }
 
 .sidebar > ul {
-  @apply flex flex-col gap-0.5 px-2;
+  @apply flex flex-col gap-1 px-3;
 }
 
 .sidebar > ul li {
@@ -262,7 +270,7 @@ body {
 }
 
 .sidebar > ul a {
-  @apply text-foreground block rounded-md px-3 py-2 text-sm font-medium;
+  @apply text-foreground gap-3 rounded-xl px-3 py-3 font-medium;
   transition-property: background-color, color, scale;
   transition-duration: 150ms;
   min-height: 40px;
@@ -284,7 +292,19 @@ body {
    sign-in button rendered as two identical filled amber pills with no way to tell which was
    which. A tinted pill still reads as selected and leaves the solid fill to actual CTAs. */
 .sidebar > ul a[aria-current="page"] {
-  @apply bg-primary/15 text-primary font-semibold;
+  background: var(--butter);
+  font-weight: 700;
+}
+.sidebar > ul a[aria-current="page"] svg {
+  color: var(--primary);
+}
+.sidebar > ul a[aria-current="page"]::after {
+  content: "";
+  margin-left: auto;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: #eaa425;
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
 
 .sidebar > ul a[aria-current="page"]:hover {
@@ -320,7 +340,8 @@ body {
 
 /* Same reasoning as the nav list above — Privacy/Terms are destinations, not CTAs. */
 .sidebar footer a[aria-current="page"] {
-  @apply bg-primary/15 text-primary font-semibold;
+  background: var(--butter);
+  font-weight: 700;
 }
 
 .sidebar footer a[aria-current="page"]:hover {
@@ -440,66 +461,140 @@ select.select,
   background-color: rgb(255 255 255 / 0.05);
 }
 
-/*
-  Same root cause for outline buttons: basecoat's `.btn-outline` applies `dark:bg-input/30`,
-  which assumes --input is a near-neutral border colour. Here it is amber, so "outline" buttons
-  rendered as filled amber blocks. Let the border carry the affordance.
-*/
-.dark .btn-outline:not(:hover) {
-  background-color: transparent;
-}
-
-/* Tactile button feedback */
+/* Basecoat variants are standalone, so own the complete compound styles here.
+   Leave display to utilities (hidden upload/copy controls and responsive icons). */
+.input,
 .btn,
 .btn.btn-sm,
-.input {
+.icon-action {
   min-height: 40px;
   min-width: 40px;
 }
-
-.btn {
-  transition-property: scale, background-color, color, box-shadow, border-color;
-  transition-duration: 150ms;
-  transition-timing-function: ease-out;
+.btn,
+.icon-action {
+  --danger-ink: #ad2929;
+  border-radius: 99px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--foreground);
+  box-shadow: none;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    color 150ms,
+    border-color 150ms,
+    scale 150ms ease-out;
 }
-
-.btn:active:not(:disabled) {
+.dark :is(.btn, .icon-action) {
+  --danger-ink: #ffaaa3;
+}
+.btn {
+  height: auto;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25rem;
+}
+.btn.btn-sm {
+  padding: 0.375rem 0.625rem;
+  font-size: 0.8125rem;
+}
+.icon-action {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.icon-action.icon-on-cover {
+  color: white;
+  background-color: rgb(0 0 0 / 55%);
+  border-color: rgb(255 255 255 / 45%);
+}
+.icon-action.icon-on-cover:hover {
+  color: white;
+  background-color: rgb(0 0 0 / 80%);
+}
+.btn.btn-outline {
+  background-color: var(--card);
+  border-color: color-mix(in srgb, var(--foreground) 34%, var(--card));
+}
+:is(.btn.btn-outline, .btn.btn-ghost, .icon-action):where(
+  :hover:not(:disabled, [aria-disabled="true"], .icon-on-cover)
+) {
+  background-color: color-mix(in srgb, var(--foreground) 8%, var(--card));
+  color: var(--foreground);
+}
+.btn.btn-outline:where(:hover:not(:disabled)) {
+  border-color: var(--muted-foreground);
+}
+.btn:is([aria-current], [aria-pressed="true"], .is-selected) {
+  background-color: var(--butter);
+  color: var(--foreground);
+  border-color: var(--primary);
+  font-weight: 700;
+}
+:is(.btn, .icon-action).btn-danger {
+  color: var(--danger-ink);
+}
+:is(.btn, .icon-action).btn-danger:hover:not(:disabled, [aria-disabled="true"]) {
+  color: var(--danger-ink);
+  background-color: color-mix(in srgb, var(--danger-ink) 10%, transparent);
+}
+.btn.btn-destructive {
+  background-color: #b02d30;
+  color: white;
+  border-color: #842023;
+}
+.btn.btn-destructive:hover:not(:disabled, [aria-disabled="true"]) {
+  background-color: #922124;
+}
+:is(.btn, .icon-action):active:not(:disabled, [aria-disabled="true"], .btn-primary) {
   scale: 0.96;
 }
-
-/*
-  basecoat's button variants are STANDALONE classes, not modifiers on `.btn`: `.btn` is itself the
-  default (primary) variant and applies `bg-primary text-primary-foreground`, while `.btn-ghost`
-  only declares a `:hover` state. So `class="btn btn-ghost"` — the idiom this app uses in 39 places
-  — rendered as a filled primary button with a ghost hover, i.e. the exact opposite of "ghost", and
-  made every secondary action shout as loudly as the real CTA.
-
-  Rather than rewrite 39 call sites, make the compound selector self-sufficient. `.btn.btn-ghost`
-  (0,2,0) outranks both `.btn` and `.btn-sm` (0,1,0). Hover uses `bg-muted` to match the sidebar's
-  house hover rather than basecoat's `bg-accent`, which is a saturated amber here.
-*/
-.btn.btn-ghost {
-  background-color: transparent;
+.btn.btn-primary,
+.honey-link,
+.sky-link {
+  background: #ffca39;
+  color: #352117;
+  border: 2px solid #352117;
+  box-shadow: 0 3px #352117;
+  border-radius: 99px;
+  font-weight: 700;
+  transition:
+    translate 0.18s,
+    background-color 0.18s,
+    box-shadow 0.18s;
+}
+.btn.btn-primary:hover:not(:disabled, [aria-disabled="true"]),
+.honey-link:hover {
+  background: #ffda64;
+  color: #352117;
+}
+.btn.btn-primary:active:not(:disabled, [aria-disabled="true"]),
+.honey-link:active,
+.sky-link:active {
+  translate: 0 2px;
+  box-shadow: 0 1px #352117;
+}
+:is(.btn, .icon-action):is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+  opacity: 0.55;
   box-shadow: none;
-  @apply text-foreground;
+}
+:is(.btn, .icon-action, .honey-link, .sky-link, button, summary):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
-.btn.btn-ghost:hover:not(:disabled),
-.btn.btn-ghost[aria-pressed="true"] {
-  @apply bg-muted text-foreground;
-}
-
-/*
-  `.btn-outline` has the same problem in the other direction: it overrides the background but not
-  the text colour, so `btn btn-outline` kept `.btn`'s `text-primary-foreground` and rendered as
-  near-invisible text on a transparent button.
-*/
-.btn.btn-outline {
-  @apply text-foreground;
-}
-
-.btn.btn-outline:hover:not(:disabled) {
-  @apply bg-muted text-foreground;
+@media (prefers-reduced-motion: reduce) {
+  :is(.btn, .icon-action, .honey-link, .sky-link) {
+    transition: none !important;
+    scale: none !important;
+    translate: none !important;
+  }
 }
 
 /* Typography polish */
@@ -557,4 +652,791 @@ p {
 */
 .focus-ring {
   @apply focus-visible:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2;
+}
+
+/* Shared reading-room typography and surfaces */
+.layout-content h1,
+.layout-content h2,
+.reading-counts dd,
+.card-title {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.card.card {
+  border-radius: 1.25rem;
+  box-shadow:
+    0 2px 2px #55320c05,
+    0 6px 20px #55320c08;
+}
+.reading-welcome,
+.discover-banner {
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+  background: var(--butter);
+  border-radius: 1.6rem;
+  overflow-wrap: anywhere;
+}
+.reading-welcome > div {
+  flex: 1 1 16rem;
+}
+.discover-banner > div:first-child {
+  flex-grow: 1;
+}
+.reading-welcome:before,
+.discover-banner:before {
+  content: "";
+  width: 9rem;
+  height: 7rem;
+  background: center/contain no-repeat url(/storytime.svg);
+}
+.discover-banner {
+  background: var(--mint);
+}
+.discover-banner:before {
+  background-image: url(/discover.svg);
+}
+.reading-counts dd {
+  font-size: 2rem;
+}
+@media (max-width: 620px) {
+  .reading-welcome:before,
+  .discover-banner:before {
+    display: none;
+  }
+}
+.starter-shelves {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1.25rem;
+}
+.starter-shelves section {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.5rem;
+  padding: 1.5rem;
+}
+.starter-shelves section:before {
+  content: "";
+  display: block;
+  width: 4.5rem;
+  height: 4.5rem;
+  margin-bottom: 1.25rem;
+  background: center/contain no-repeat url(/bookbee.svg);
+}
+.starter-shelves section:nth-child(2):before {
+  background-image: url(/discover.svg);
+}
+.starter-shelves section:last-child:before {
+  background-image: url(/shelf-stack.svg);
+}
+.starter-shelves .card.empty {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  align-items: flex-start;
+  text-align: left;
+  flex: 1;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.starter-shelves .empty-description {
+  text-align: left;
+  margin: 0;
+}
+.starter-shelves .btn {
+  margin: 0;
+}
+/* Keep the chocolate linework legible on dark paper. */
+.dark
+  :is(
+    img[src="/bookbee.svg"],
+    img[src="/storytime.svg"],
+    img[src="/shelf-stack.svg"],
+    img[src="/discover.svg"]
+  ),
+.dark .reading-welcome::before,
+.dark .discover-banner::before,
+.dark .starter-shelves section::before {
+  filter: drop-shadow(0 0 1px #fff1bd) drop-shadow(0 0 1px #fff1bd80);
+}
+
+.feed-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr;
+  background: var(--muted);
+  border-radius: 2rem;
+  padding: 0.25rem;
+}
+.feed-switch a:hover {
+  background: var(--card);
+}
+.feed-switch a[aria-current] {
+  background: #ffce50;
+  color: #352117;
+  box-shadow: 0 2px 3px #24160824;
+}
+.hive-feed ol > li[data-feed-day] {
+  margin: 0;
+  border: none;
+  padding: 0.85rem 0;
+}
+.hive-feed ol > li:not([data-feed-day]) {
+  padding: 1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.1rem;
+  margin-bottom: 0.65rem;
+  overflow-wrap: anywhere;
+}
+.hive-feed .book-cover-frame {
+  box-shadow: 0 2px 5px #24160838;
+}
+@media (min-width: 900px) {
+  .hive-feed ol p:first-child {
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  .hive-feed .book-cover-frame img {
+    width: 3.5rem;
+    height: 5.25rem;
+  }
+}
+
+/* Reading room: respond to the column left over after navigation. */
+.reading-room,
+.discovery-room,
+.reading-desk {
+  container-type: inline-size;
+}
+.reading-room .reading-welcome,
+.discovery-room .discover-banner {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  padding: 1.25rem 1.75rem;
+}
+.reading-room .reading-welcome::before,
+.discovery-room .discover-banner::before {
+  display: block;
+  width: 8rem;
+  height: 6rem;
+}
+.discovery-room #lang-filter {
+  min-width: 0;
+  width: 100%;
+  max-width: 14rem;
+  background-color: var(--card);
+  color-scheme: light;
+}
+.dark .discovery-room #lang-filter {
+  color-scheme: dark;
+  background-image: none !important;
+  appearance: auto;
+}
+.nightstand-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(16rem, 27cqi, 21rem);
+  gap: 1.25rem;
+}
+.current-pick,
+.reading-room .reading-counts {
+  padding: 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.room-title {
+  margin-bottom: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.current-pick {
+  display: flex;
+  align-items: center;
+  padding: clamp(1rem, 2.5cqi, 2rem);
+  background: radial-gradient(ellipse at 86% 100%, #ecaa312e, transparent 62%), var(--butter);
+  border-color: color-mix(in srgb, #eba928 30%, transparent);
+}
+.current-pick > div {
+  flex: 1;
+  gap: clamp(1rem, 2.4cqi, 2rem);
+  align-items: center;
+}
+.current-pick > div > a {
+  width: clamp(6.5rem, 12cqi, 9.5rem);
+  rotate: -4deg;
+  transition: rotate 0.2s;
+}
+.current-pick > div > a:hover {
+  rotate: 0deg;
+}
+.current-pick .book-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2/3;
+  border-radius: 0.25rem 0.55rem 0.55rem 0.25rem;
+}
+.current-pick > div > div > a:first-child {
+  font-size: clamp(1.45rem, 2.6cqi, 2rem);
+  line-height: 1.1;
+  font-weight: 700;
+}
+.current-pick > div > div > div:first-of-type {
+  font-size: 0.95rem;
+}
+.room-mascot {
+  width: min(34%, 16rem);
+  margin-left: 1rem;
+}
+@container (width < 59rem) {
+  .room-mascot {
+    display: none;
+  }
+}
+.reading-room .reading-counts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+.reading-room .reading-counts dl {
+  grid-column: 1 / -1;
+}
+.reading-room .reading-counts dl > div {
+  display: flex;
+  flex-direction: column-reverse;
+  border-color: color-mix(in srgb, var(--foreground) 15%, transparent);
+}
+.nightstand-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  --shelf-gap: 1.5rem;
+  gap: var(--shelf-gap);
+}
+.nightstand-grid .group:has(> .book-cover-frame)::after {
+  content: "";
+  position: absolute;
+  inset: 100% calc(var(--shelf-gap) / -2) auto;
+  height: 0.45rem;
+  border-top: 2px solid #ffdc9880;
+  background: color-mix(in srgb, #cc8945 45%, var(--card));
+  box-shadow: 0 3px 4px #41200c24;
+}
+.nightstand-grid .book-cover-frame {
+  border-radius: 0.25rem 0.5rem 0.3rem 0.1rem;
+}
+.nightstand .nightstand-grid .book-title {
+  margin-top: 1.25rem;
+}
+@container (width >= 40rem) {
+  .nightstand-header .reading-counts dl {
+    display: flex;
+    flex-direction: column;
+  }
+  .nightstand-header .reading-counts dl > div {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border: 0;
+    padding-block: 0.35rem;
+  }
+  .nightstand-header .reading-counts dl > div + div {
+    border-top: 1px dashed var(--border);
+  }
+  .nightstand-header dt {
+    font-size: 0.95rem;
+  }
+  .nightstand-header dd {
+    font-size: 1.25rem;
+    margin: 0;
+  }
+}
+@container (width < 40rem) {
+  .nightstand-header {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+  .reading-room .reading-counts {
+    padding: 0.5rem 1rem 1rem;
+  }
+  .reading-counts dd {
+    font-size: 1.5rem;
+  }
+  .current-pick .btn {
+    padding-inline: 0.7rem;
+    font-size: 0.8rem;
+    white-space: normal;
+  }
+  .current-pick > div > a {
+    width: 32%;
+  }
+}
+.nightstand-more summary {
+  display: flex;
+  margin: 1rem auto;
+  width: fit-content;
+}
+.nightstand-more summary::-webkit-details-marker,
+.nightstand-more[open] summary span:first-child,
+.nightstand-more:not([open]) summary span:last-of-type {
+  display: none;
+}
+.nightstand-more[open] summary svg {
+  rotate: 180deg;
+}
+.nightstand h2 + span {
+  background: var(--butter);
+  color: var(--foreground);
+}
+.reading-room .book-cover-frame,
+.current-pick .book-cover,
+.reading-desk .book-cover-frame,
+.author-cover {
+  box-shadow:
+    0 2px 3px #24160824,
+    0 7px 12px -5px #24160854;
+}
+.reading-room .book-title,
+.reading-desk .book-title {
+  margin-top: 0.8rem;
+}
+
+.desk-heading {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.25rem 1rem;
+}
+.desk-heading img {
+  grid-row: span 2;
+}
+.desk-heading a {
+  grid-row: 1 / 3;
+  grid-column: 3;
+}
+.desk-heading p {
+  grid-column: 2;
+}
+.reading-desk .library-toolbar {
+  background: var(--butter);
+  border: none;
+  padding: 1rem;
+  border-radius: 1.25rem;
+}
+.reading-desk .library-toolbar :is(input, select),
+.reading-desk .library-grid-actions select {
+  border-radius: 0.75rem;
+  background-color: var(--card);
+}
+.reading-desk .library-toolbar button {
+  border-radius: 0.75rem;
+  border-color: var(--input);
+}
+.reading-desk .library-toolbar select {
+  padding-right: 2rem;
+}
+.reading-desk .table thead {
+  background: var(--mint);
+}
+.reading-desk .table td {
+  padding-block: 0.85rem;
+}
+.reading-desk .table :is(th, td):not(:first-child) {
+  padding-inline: 0.5rem;
+}
+.reading-desk .table select,
+.reading-desk .library-grid-actions select {
+  padding-right: 1.75rem;
+}
+.reading-desk select:has(option[value$="#reading"]:checked) {
+  background-color: var(--butter);
+}
+.reading-desk select:has(option[value$="#finished"]:checked) {
+  background-color: var(--mint);
+}
+.reading-desk .table td :is(select, input) {
+  border-radius: 0.625rem;
+  box-shadow: none;
+}
+.reading-desk .table td h3 + p {
+  margin-top: 0.25rem;
+}
+
+.genre-picks,
+.author-picks {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.genre-picks a,
+.author-picks a {
+  background: var(--card);
+  border-radius: 1.125rem;
+  padding: 1rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+.genre-picks a:nth-child(3n + 1) {
+  background: var(--butter);
+}
+.genre-picks a:nth-child(3n + 2) {
+  background: var(--mint);
+}
+.genre-picks a:nth-child(3n) {
+  background: color-mix(in srgb, #f48066 18%, var(--card));
+}
+.author-picks {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.author-picks a {
+  border: 1px solid var(--border);
+  padding: 1rem;
+}
+.author-cover {
+  width: 4.5rem;
+  height: 6.75rem;
+}
+@container (width < 59rem) {
+  .author-picks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (width < 49rem) {
+  .nightstand-grid {
+    --shelf-gap: 1rem;
+  }
+  .nightstand-grid,
+  .genre-picks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .reading-room .reading-welcome,
+  .discovery-room .discover-banner {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 1.25rem;
+  }
+  .reading-room .reading-welcome::before,
+  .discovery-room .discover-banner::before {
+    width: 5rem;
+    height: 4rem;
+  }
+  .reading-room .reading-welcome > a,
+  .discovery-room .discover-banner > div:last-child {
+    grid-column: 1 / -1;
+  }
+  .discovery-room #lang-filter {
+    max-width: none;
+  }
+}
+@container (width < 30rem) {
+  .nightstand-grid,
+  .genre-picks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .author-picks {
+    grid-template-columns: 1fr;
+  }
+  .desk-heading img {
+    display: none;
+  }
+  .desk-heading {
+    grid-template-columns: 1fr auto;
+  }
+  .desk-heading a {
+    grid-area: 1 / 2;
+  }
+  .desk-heading p {
+    grid-column: 1 / -1;
+  }
+  .reading-desk .library-toolbar,
+  .reading-room .reading-counts {
+    padding: 0.75rem;
+  }
+}
+@container (width < 22rem) {
+  .reading-desk .library-toolbar > div:nth-child(2) {
+    grid-template-columns: 1fr;
+  }
+  .reading-desk .library-toolbar [role="status"] {
+    grid-column: 1;
+  }
+}
+
+/* Book detail: the spread responds to the reading column, not the viewport. */
+.book-spread {
+  container: spread / inline-size;
+}
+.book-spread .book-section,
+.book-discussion {
+  border-top: 1px solid var(--border);
+  padding-top: 1.5rem;
+}
+.book-discussion {
+  max-width: 80ch;
+}
+.book-discussion > .review-entry + .review-entry {
+  border-top: 1px solid var(--border);
+  padding-top: 1.5rem;
+  margin-top: 1rem;
+}
+/* Mark the thread once, without narrowing the column at every reply. */
+.book-discussion > .review-entry > details {
+  border-left: 2px solid var(--border);
+  padding-left: 1rem;
+}
+.book-discussion details .review-entry {
+  margin-top: 0.75rem;
+}
+.shelf-sample {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+.shelf-sample > * + * {
+  margin-left: -0.75rem;
+}
+.shelf-sample > * {
+  outline: 1px solid var(--background);
+}
+.profile-shelves {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.profile-shelves .shelf-sample > * {
+  width: 3.75rem;
+  height: 5.5rem;
+}
+.reader-profile {
+  container: profile / inline-size;
+}
+.reader-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+}
+@container profile (width >= 49rem) {
+  .reader-overview {
+    grid-template-columns: minmax(0, 1fr) clamp(16rem, 29cqi, 20rem);
+    gap: 4cqi;
+  }
+  .reader-overview aside {
+    border-left: 1px solid var(--border);
+    padding-left: 2.5cqi;
+    align-self: start;
+  }
+}
+.reader-books {
+  container: collection / inline-size;
+}
+.reader-covers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.5rem 3cqi;
+}
+.reader-covers .book-cover-frame {
+  box-shadow:
+    0 2px 3px #24160824,
+    0 7px 12px -5px #24160854;
+}
+.reader-covers .book-title {
+  margin-top: 0.75rem;
+  font-size: 1rem;
+}
+.reader-more {
+  margin-top: 0.75rem;
+}
+.reader-more[open] summary span:first-child,
+.reader-more:not([open]) summary span:last-child {
+  display: none;
+}
+.reader-tabs {
+  display: flex;
+  gap: 4cqi;
+  border-bottom: 1px solid var(--border);
+}
+.reader-tabs label {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  min-height: 2.875rem;
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  color: var(--muted-foreground);
+  font-weight: 600;
+  font-size: clamp(1rem, 3cqi, 1.25rem);
+}
+.reader-tabs label:hover {
+  color: var(--foreground);
+}
+#tab-reading:checked ~ .reader-tabs #label-reading,
+#tab-want:checked ~ .reader-tabs #label-want,
+#tab-read:checked ~ .reader-tabs #label-read {
+  border-color: var(--primary);
+  color: var(--foreground);
+}
+.reader-books input:focus-visible ~ .reader-tabs {
+  outline: 2px solid var(--ring);
+}
+@container collection (width < 31rem) {
+  .reader-covers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 5cqi;
+  }
+  .reader-tabs {
+    justify-content: space-between;
+    gap: 0.25rem;
+  }
+  .reader-tabs label {
+    flex-direction: column;
+    padding-block: 0.25rem;
+    gap: 0;
+  }
+}
+@container spread (width >= 45rem) {
+  .reader-community {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 6cqi;
+  }
+}
+.book-opening {
+  display: grid;
+  grid-template-columns: 35% minmax(0, 1fr);
+  gap: 4cqi;
+}
+.book-stage {
+  align-self: center;
+  justify-self: center;
+  width: min(74%, 15.5rem);
+  margin-block: 1.5rem;
+}
+.book-binding {
+  position: relative;
+  border-radius: 2px 6px 6px 2px;
+  box-shadow:
+    2px 0 #fff6e2,
+    3px 1px #b9a78e,
+    1px 3px 5px #27170926,
+    4px 14px 22px -8px #27170945,
+    6px 28px 42px -18px #27170938;
+}
+.book-binding::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0002, #fff2 4%, #0002 6%, #fff1 7%, transparent 14%);
+  box-shadow: inset 0 0 0 1px #0001;
+}
+.book-imprint {
+  align-self: center;
+  padding: 0 1.5cqi 0.75rem 0;
+  overflow-wrap: anywhere;
+}
+.book-imprint .book-title {
+  font-size: clamp(2.1rem, 5.5cqi, 3.5rem);
+  line-height: 1.08;
+}
+.book-edition {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 3cqi;
+  margin-block: 1.25rem;
+  padding-block: 1rem;
+  border-block: 1px solid var(--border);
+}
+.book-edition > div {
+  flex: 1 1 4.5rem;
+}
+.book-controls {
+  margin-top: 1.25rem;
+}
+.book-spread #mount-book-timestamp p {
+  margin: 0.6rem 0 0;
+}
+.book-subjects {
+  padding-top: 1.25rem;
+}
+.book-subjects .genre-name {
+  font-size: 0.875rem;
+  padding-inline: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.book-subjects .genre-name:hover {
+  background: color-mix(in srgb, var(--primary) 18%, var(--card));
+}
+.book-spread #mount-book-activity {
+  scroll-margin-top: 5rem;
+  background: color-mix(in srgb, var(--primary) 5%, var(--card));
+}
+.progress-number {
+  position: relative;
+  min-width: 0;
+  flex: 0 1 5.75rem;
+}
+.progress-number input.input {
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.progress-arrows {
+  display: none;
+}
+@media (pointer: fine) {
+  .progress-number input.input {
+    appearance: textfield;
+    padding-right: 1.875rem;
+    height: 3rem;
+  }
+  .progress-number input::-webkit-inner-spin-button,
+  .progress-number input::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+  .progress-arrows {
+    display: grid;
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 1.75rem;
+    color: var(--primary);
+  }
+  .progress-arrows button {
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    border-radius: 0.375rem;
+  }
+  .progress-arrows button:is(:hover, :focus-visible) {
+    background: var(--butter);
+  }
+}
+.book-spread .book-synopsis #desc-content {
+  max-width: 80ch;
+  font-size: 1.0625rem;
+  line-height: 1.7;
+}
+.book-spread h2.card-title {
+  font-size: 1.45rem;
+}
+@container spread (width < 41rem) {
+  .book-opening {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .book-stage {
+    width: clamp(8rem, 46cqi, 11rem);
+    margin-block: 1rem 1.5rem;
+  }
+  .book-imprint {
+    padding: 0 0.25rem;
+  }
+  .book-subjects {
+    padding-top: 1rem;
+  }
+}
+@container spread (width < 26rem) {
+  .book-edition > div {
+    flex-basis: 40%;
+  }
 }

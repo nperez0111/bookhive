@@ -49,12 +49,8 @@ export const ReadingStatsPage: FC<{
             {year != null && (
               <a
                 href={`/profile/${actor}/stats`}
-                class={
-                  "rounded-md px-3 py-2 text-sm min-h-10 min-w-10 inline-flex items-center justify-center tabular-nums active:scale-[0.96] transition-[scale,background-color,color] duration-150 " +
-                  (year === new Date().getFullYear()
-                    ? "bg-primary/15 text-primary font-semibold hover:bg-primary/25"
-                    : "text-muted-foreground hover:bg-muted")
-                }
+                class="btn btn-ghost btn-sm tabular-nums"
+                aria-current={year === new Date().getFullYear() ? "page" : undefined}
               >
                 This year
               </a>
@@ -65,12 +61,8 @@ export const ReadingStatsPage: FC<{
                 <a
                   key={y}
                   href={`/profile/${actor}/stats/${y}`}
-                  class={
-                    "rounded-md px-3 py-2 text-sm min-h-10 min-w-10 inline-flex items-center justify-center tabular-nums active:scale-[0.96] transition-[scale,background-color,color] duration-150 " +
-                    (y === year
-                      ? "bg-primary/15 text-primary font-semibold hover:bg-primary/25"
-                      : "text-muted-foreground hover:bg-muted")
-                  }
+                  class="btn btn-ghost btn-sm tabular-nums"
+                  aria-current={y === year ? "page" : undefined}
                 >
                   {y}
                 </a>

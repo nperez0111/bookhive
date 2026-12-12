@@ -88,7 +88,8 @@ export const AuthorBooks: FC<AuthorBooksProps> = ({
             {sorts.map((s) => (
               <a
                 href={buildUrl(basePath, { sort: s.key, page: 1, lang })}
-                class={`btn btn-sm min-h-10 ${sortBy === s.key ? "btn-primary" : "btn-ghost"}`}
+                class="btn btn-ghost btn-sm"
+                aria-current={sortBy === s.key ? "true" : undefined}
               >
                 {s.label}
               </a>

@@ -1,11 +1,13 @@
 import { getIronSession, sealData } from "iron-session";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
+import type { PropsWithChildren } from "hono/jsx";
 
 import type { Did } from "@atcute/lexicons";
 import type { ActorIdentifier } from "@atcute/lexicons/syntax";
 import { env } from "../env";
 import type { AppContext, HonoServer, Session } from "../context";
+import type { BundleAssetUrls } from "../lib/manifest";
 import { getSessionConfig, setCachedSessionClient } from "./session";
 import { Layout } from "../pages/layout";
 
@@ -24,6 +26,18 @@ import {
   uploadBlob,
 } from "../pds/client";
 import { generateInitialsAvatar } from "../core/generateInitialsAvatar";
+
+function AuthLayout({
+  assetUrls,
+  url,
+  children,
+}: PropsWithChildren<{ assetUrls: BundleAssetUrls | null; url: string }>) {
+  return (
+    <Layout assetUrls={assetUrls} pageStyles={["auth"]} hydrate={false} url={url}>
+      {children}
+    </Layout>
+  );
+}
 
 export function loginRouter(
   app: HonoServer,
@@ -119,12 +133,12 @@ export function loginRouter(
         error: errMsg,
       });
       return c.html(
-        <Layout assetUrls={c.get("assetUrls")} url={c.req.url}>
+        <AuthLayout assetUrls={c.get("assetUrls")} url={c.req.url}>
           <Login
             error={`Login failed: ${errMsg}`}
             signupUrl={isPdsEnabled() ? "/pds/signup" : "https://bsky.app"}
           />
-        </Layout>,
+        </AuthLayout>,
       );
     }
   });
@@ -141,9 +155,9 @@ export function loginRouter(
       // session restore or profile fetch failed — show login
     }
     return c.html(
-      <Layout assetUrls={c.get("assetUrls")} url={c.req.url}>
+      <AuthLayout assetUrls={c.get("assetUrls")} url={c.req.url}>
         <Login handle={c.req.query("handle")} signupUrl={signupUrl} />
-      </Layout>,
+      </AuthLayout>,
     );
   });
 
@@ -244,9 +258,9 @@ export function loginRouter(
       return c.redirect("/home");
     }
     return c.html(
-      <Layout assetUrls={c.get("assetUrls")} url={c.req.url}>
+      <AuthLayout assetUrls={c.get("assetUrls")} url={c.req.url}>
         <Signup />
-      </Layout>,
+      </AuthLayout>,
     );
   });
 
@@ -284,9 +298,9 @@ export function loginRouter(
       if (!result.success) {
         const error = result.error.issues[0]?.message ?? "Invalid input.";
         return c.html(
-          <Layout assetUrls={c.get("assetUrls")} url={c.req.url}>
+          <AuthLayout assetUrls={c.get("assetUrls")} url={c.req.url}>
             <Signup error={error} />
-          </Layout>,
+          </AuthLayout>,
           400,
         );
       }
@@ -339,9 +353,9 @@ export function loginRouter(
             ? String((err as { message: unknown }).message)
             : String(err);
         return c.html(
-          <Layout assetUrls={c.get("assetUrls")} url={c.req.url}>
+          <AuthLayout assetUrls={c.get("assetUrls")} url={c.req.url}>
             <Signup error={errMsg} email={email} handle={handle} />
-          </Layout>,
+          </AuthLayout>,
           400,
         );
       }
@@ -353,14 +367,14 @@ export function loginRouter(
     let { handle } = await c.req.parseBody();
     if (typeof handle !== "string" || !isValidHandle(handle)) {
       return c.html(
-        <Layout assetUrls={c.get("assetUrls")} url={c.req.url}>
+        <AuthLayout assetUrls={c.get("assetUrls")} url={c.req.url}>
           <Login
             handle={typeof handle === "string" ? handle : undefined}
             error={
               "Handle `" + (typeof handle === "string" ? handle : "[unknown]") + "` is invalid"
             }
           />
-        </Layout>,
+        </AuthLayout>,
         400,
       );
     }

@@ -11,6 +11,7 @@ import type { AppDeps, AppEnv, HonoServer } from "../context";
 import { createContextMiddleware } from "../context";
 import { loginRouter } from "../auth/router";
 import { Layout } from "../pages/layout";
+import { MARKETING_PAGE_STYLES } from "../lib/manifest";
 import { type AtTagsProps } from "../pages/components/AtTags";
 import { Navbar } from "../pages/navbar";
 import { Sidebar } from "../pages/sidebar";
@@ -22,6 +23,7 @@ import { Terms } from "../pages/terms";
 import { SimpleNavbar } from "../pages/simple-navbar";
 import { MarketingPage } from "../pages/marketing";
 import { getCommunityStats } from "../data/communityStats";
+import { NO_STORE, PUBLIC_HTML } from "../core/cacheHeaders";
 import { env } from "../env";
 import { parseImagePath, parseModifiers, proxyImageResponse, queryToModifiers } from "./imageProxy";
 import type { HiveId } from "../types";
@@ -154,6 +156,7 @@ export function mainRouter(deps: AppDeps): HonoServer {
   app.get("/", async (c) => {
     const url = new URL(c.req.raw.url);
     if (url.searchParams.get("app") || url.hostname === "app.bookhive.buzz") {
+      c.header("Cache-Control", NO_STORE);
       return c.redirect("/app");
     }
     // Cookie-only session read — no OAuth restore, so this costs nothing.
@@ -161,25 +164,23 @@ export function mainRouter(deps: AppDeps): HonoServer {
     const did = await c.get("ctx").getSessionDid();
     endTime(c, "marketing_session_check");
     if (did) {
+      c.header("Cache-Control", NO_STORE);
       return c.redirect("/home");
     }
     const signupUrl = isPdsEnabled() ? "/pds/signup" : "https://bsky.app";
 
     const ctx = c.get("ctx");
 
-    const communityStats = await getCommunityStats(ctx.db, ctx.kv);
     startTime(c, "marketing_data");
-    const { trendingBooks, recentRows } = await getLandingHighlights({ db: ctx.db, kv: ctx.kv });
-
-    // Profile hydration stays out of the cached aggregate: it's a PDS network
-    // call, and caching it alongside the SQL would freeze avatars for a day.
-    const allDids = [...new Set(recentRows.map((r) => r.userDid))];
-    const [didHandleMap, profiles] = await Promise.all([
-      allDids.length > 0
-        ? ctx.resolver.resolveDidsToHandles(allDids)
-        : Promise.resolve({} as Record<string, string>),
-      allDids.length > 0 ? getProfiles({ ctx, dids: allDids, publicOnly: true }) : [],
+    const [communityStats, { trendingBooks, recentRows }] = await Promise.all([
+      getCommunityStats(ctx.db, ctx.kv),
+      getLandingHighlights({ db: ctx.db, kv: ctx.kv }),
     ]);
+
+    // The public profile cache supplies both display data and verified identity
+    // repair. Don't resolve the same batch separately on a page-cache miss.
+    const allDids = [...new Set(recentRows.map((r) => r.userDid))];
+    const profiles = await getProfiles({ ctx, dids: allDids, publicOnly: true });
     const profileByDid = Object.fromEntries(profiles.map((p) => [p.did, p]));
     endTime(c, "marketing_data");
 
@@ -187,7 +188,9 @@ export function mainRouter(deps: AppDeps): HonoServer {
     const html = (
       <Layout
         assetUrls={c.get("assetUrls")}
-        url={c.req.url}
+        pageStyles={MARKETING_PAGE_STYLES["/"]}
+        hydrate={false}
+        url={new URL("/", env.PUBLIC_URL).href}
         title="BookHive — Reading is better together"
         description="Track your books, connect with friends, and discover your next favourite read on an open, social platform."
         image="/og/marketing"
@@ -196,13 +199,12 @@ export function mainRouter(deps: AppDeps): HonoServer {
           communityStats={communityStats}
           signupUrl={signupUrl}
           recentActivity={recentRows}
-          didHandleMap={didHandleMap}
           profileByDid={profileByDid}
           trendingBooks={trendingBooks}
         />
       </Layout>
     );
-    c.header("Cache-Control", "public, max-age=3600, stale-while-revalidate=600");
+    c.header("Cache-Control", PUBLIC_HTML);
     // Belt and braces: nitro adds this to all HTML, but this is the one route
     // whose correctness depends on it, and the bare `bun run src/server.ts`
     // path has no nitro.

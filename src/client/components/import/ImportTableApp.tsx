@@ -189,7 +189,7 @@ const FailedRow: FC<{
                     </a>
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm whitespace-nowrap"
+                      className="btn btn-outline btn-sm whitespace-nowrap"
                       onClick={() => resolveImport(b.id)}
                     >
                       Use this
@@ -350,7 +350,7 @@ export const ProgressCard: FC<{ progress: ProgressState; onImportMore: () => voi
     <div
       className={
         isComplete
-          ? "rounded-xl border border-primary/30 bg-primary p-6 shadow-sm"
+          ? "rounded-xl border border-border bg-[var(--mint)] p-6 shadow-sm"
           : isError
             ? "card border-destructive/30"
             : "card border-primary/30"
@@ -358,28 +358,20 @@ export const ProgressCard: FC<{ progress: ProgressState; onImportMore: () => voi
     >
       <div className="card-body">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            className={`font-semibold ${isComplete ? "text-primary-foreground" : "text-foreground"} flex items-center gap-2`}
-          >
+          <span className="font-semibold text-foreground flex items-center gap-2">
             {stageLabel}
             {!isComplete && !isError && <Spinner class="h-4 w-4 animate-spin text-primary" />}
           </span>
           <div className="flex items-center gap-2">
             {progress.total > 0 && (
-              <span
-                className={`text-sm ${isComplete ? "text-primary-foreground/70" : "text-muted-foreground"}`}
-              >
+              <span className="text-sm text-muted-foreground">
                 {progress.current}/{progress.total}
               </span>
             )}
             {(isComplete || isError) && (
               <button
                 type="button"
-                className={
-                  isError
-                    ? "btn btn-outline btn-sm"
-                    : "rounded-md bg-primary-foreground px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary-foreground/90 transition-colors"
-                }
+                className={isError ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm"}
                 onClick={onImportMore}
               >
                 {isError ? "Try again" : "Import more"}
@@ -403,13 +395,13 @@ export const ProgressCard: FC<{ progress: ProgressState; onImportMore: () => voi
           </div>
         )}
         {isComplete && progress.message && (
-          <p className="mt-2 text-sm text-primary-foreground/70">{progress.message}</p>
+          <p className="mt-2 text-sm text-muted-foreground">{progress.message}</p>
         )}
         {isComplete && progress.shareText && (
           <div className="mt-3">
             <a
               href={`https://bsky.app/intent/compose?text=${progress.shareText}`}
-              className="rounded-md border border-primary-foreground/30 bg-primary-foreground/10 px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary-foreground/20 transition-colors"
+              className="btn btn-primary btn-sm"
               target="_blank"
               rel="noopener noreferrer"
             >

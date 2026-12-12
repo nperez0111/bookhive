@@ -29,9 +29,12 @@ export const FeedPage: FC<FeedPageProps> = ({
   currentUserHandle,
 }) => {
   return (
-    <div class="space-y-6 px-4 py-8 lg:px-8">
-      <div class="flex items-center justify-between">
-        <h1 class="text-foreground text-3xl font-bold tracking-tight">Activity Feed</h1>
+    <div class="hive-feed mx-auto max-w-3xl space-y-5">
+      <div class="flex items-center gap-3">
+        <img src="/bookbee.svg" width="56" alt="" />
+        <h1 class="text-foreground grow text-2xl sm:text-3xl font-bold tracking-tight">
+          Activity Feed
+        </h1>
         {currentUserHandle && currentTab === "friends" && (
           <a
             href={`/rss/friends/${currentUserHandle}`}
@@ -52,16 +55,12 @@ export const FeedPage: FC<FeedPageProps> = ({
       </div>
 
       {/* Tabs: link-based, no JS */}
-      <div class="border-border flex gap-2 border-b">
+      <div class="feed-switch">
         {FEED_TABS.map((t) => (
           <a
             href={`/feed?tab=${t}`}
             aria-current={currentTab === t ? "page" : undefined}
-            class={`tab-label focus-ring flex min-h-10 cursor-pointer items-center px-3 py-2 text-sm font-medium transition-[color,border-color] duration-150 active:scale-[0.96] ${
-              currentTab === t
-                ? "border-primary text-foreground border-b-2"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
+            class="focus-ring inline-flex min-h-10 items-center justify-center rounded-full text-sm font-semibold"
           >
             {TAB_LABELS[t]}
           </a>
@@ -69,9 +68,15 @@ export const FeedPage: FC<FeedPageProps> = ({
       </div>
 
       {groups.length === 0 ? (
-        <div class="empty">
+        <div class="card empty">
+          <img src="/reading-hive.svg" alt="" width="180" />
           <div class="empty-title">No activity yet</div>
           <div class="empty-description">{TAB_EMPTY[currentTab]}</div>
+          {currentTab !== "all" && (
+            <a class="btn btn-primary mt-4" href="/feed?tab=all">
+              See all activity
+            </a>
+          )}
         </div>
       ) : (
         <ActivityTimeline groups={groups} didHandleMap={didHandleMap} profileByDid={profileByDid} />
@@ -81,7 +86,7 @@ export const FeedPage: FC<FeedPageProps> = ({
         <div class="text-center">
           <a
             href={`/feed?tab=${currentTab}&cursor=${encodeURIComponent(nextCursor)}`}
-            class="btn btn-secondary min-h-10 tabular-nums"
+            class="btn btn-outline min-h-10 tabular-nums"
           >
             Load more
           </a>

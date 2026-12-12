@@ -72,7 +72,7 @@ export const ShelfViewPage: FC<{
 
         {isOwner && (
           <div class="flex shrink-0 gap-2">
-            <a href={`/shelves/${actor}/${rkey}/edit`} class="btn btn-ghost btn-sm">
+            <a href={`/shelves/${actor}/${rkey}/edit`} class="btn btn-outline btn-sm">
               Edit
             </a>
             <form
@@ -80,7 +80,7 @@ export const ShelfViewPage: FC<{
               method="post"
               onsubmit="return confirm('Delete this shelf and all its items?')"
             >
-              <button type="submit" class="btn btn-destructive btn-sm">
+              <button type="submit" class="btn btn-danger btn-sm">
                 Delete
               </button>
             </form>
@@ -160,7 +160,7 @@ export const ShelfViewPage: FC<{
                     <form action={`/shelves/${actor}/${rkey}/add`} method="post" class="shrink-0">
                       <input type="hidden" name="hiveId" value={book.id} />
                       <input type="hidden" name="q" value={searchQuery} />
-                      <button type="submit" class="btn btn-primary btn-sm">
+                      <button type="submit" class="btn btn-outline btn-sm">
                         Add
                       </button>
                     </form>
@@ -275,7 +275,7 @@ export const ShelfViewPage: FC<{
                           <input type="hidden" name="itemUri" value={item.uri} />
                           <button
                             type="submit"
-                            class="min-h-10 min-w-10 rounded-md bg-destructive/80 px-2.5 py-1 text-xs font-medium text-white transition-[background-color,scale] duration-150 hover:bg-destructive active:scale-95"
+                            class="btn btn-destructive btn-sm"
                             title="Remove from shelf"
                           >
                             Remove

@@ -17,6 +17,8 @@ import { hydrateUserBook } from "../core/bookProgress";
 import { toUserBookView } from "../core/userBookView";
 import type { BookActionsProps } from "../client/components/book/userBookStore";
 import { getUserLists } from "../services/lists";
+import { listBookShelfPreviews } from "../data/bookLists";
+import { ShelfSample } from "./components/ShelfSample";
 import { getProfiles } from "../services/getProfile";
 import { avatarImageUrl, coverImageUrl, sourceCoverImageUrl } from "../core/imageUrl";
 import { CommentsSection } from "./comments";
@@ -74,65 +76,66 @@ async function Recommendations({ book, did }: { book: HiveBook; did: string | nu
 
   const remaining = Math.max(0, totalOthersCount - 100);
 
+  const readers = visible.map((related) => {
+    const profile = profileMap.get(related.userDid);
+    const handle = profile?.handle || related.userDid;
+    const avatar = profile?.avatar;
+    // Handles don't always resolve; a bare 32-char `did:plc:…` is unreadable and wraps
+    // the row onto three lines. Shorten it but keep the full value in the title.
+    const label = handle.startsWith("did:")
+      ? `${handle.slice(0, 12)}…${handle.slice(-4)}`
+      : `@${handle}`;
+    return (
+      <a
+        key={related.userDid}
+        href={`/profile/${actorLinkId(related.userDid, handle)}`}
+        class="group flex min-h-16 items-center gap-3 py-2"
+      >
+        {avatar ? (
+          <img
+            src={avatarImageUrl(related.userDid, { size: 64 })}
+            alt=""
+            loading="lazy"
+            class="size-11 shrink-0 rounded-full object-cover outline outline-1 outline-black/10 dark:outline-white/10"
+          />
+        ) : (
+          <span class="grid size-11 shrink-0 place-items-center rounded-full bg-muted font-semibold">
+            {(profile?.displayName || handle)[0]?.toUpperCase()}
+          </span>
+        )}
+        <div class="min-w-0 flex-1">
+          <span class="block truncate font-semibold group-hover:underline" title={handle}>
+            {profile?.displayName || label}
+          </span>
+          <span class="block text-sm text-muted-foreground first-letter:uppercase">
+            {related.status && related.status in BOOK_STATUS_MAP
+              ? BOOK_STATUS_MAP[related.status as keyof typeof BOOK_STATUS_MAP]
+              : related.status || "Added"}{" "}
+            · <TimeAgo ts={related.indexedAt} />
+            {related.review && " · Reviewed"}
+          </span>
+        </div>
+        {!!related.stars && (
+          <StarDisplay rating={starsToDisplayRating(related.stars) ?? 0} class="shrink-0" />
+        )}
+      </a>
+    );
+  });
   return (
-    <div class="flex flex-col gap-2">
-      <div class="flex max-h-[500px] flex-col gap-2 overflow-y-auto">
-        {visible.map((related) => {
-          const profile = profileMap.get(related.userDid);
-          const handle = profile?.handle || related.userDid;
-          const avatar = profile?.avatar;
-          // Handles don't always resolve; a bare 32-char `did:plc:…` is unreadable and wraps
-          // the row onto three lines. Shorten it but keep the full value in the title.
-          const label = handle.startsWith("did:")
-            ? `${handle.slice(0, 12)}…${handle.slice(-4)}`
-            : `@${handle}`;
-          return (
-            <a
-              key={related.userDid}
-              href={`/profile/${actorLinkId(related.userDid, handle)}`}
-              class="flex items-center gap-3 rounded-xl bg-card px-3 py-2 text-sm shadow-[0_1px_2px_rgba(0,0,0,0.06),0_2px_8px_rgba(0,0,0,0.04)] transition-[background-color] duration-150 hover:bg-muted"
-            >
-              {avatar ? (
-                <img
-                  src={avatarImageUrl(related.userDid, { size: 64 })}
-                  alt=""
-                  loading="lazy"
-                  class="h-8 w-8 shrink-0 rounded-full object-cover outline outline-1 outline-black/10 dark:outline-white/10"
-                />
-              ) : (
-                <div class="h-8 w-8 shrink-0 rounded-full bg-muted" />
-              )}
-              <div class="min-w-0">
-                <span class="text-primary font-medium" title={handle}>
-                  {label}
-                </span>
-                <span class="text-muted-foreground">
-                  {" "}
-                  -{" "}
-                  {related.status && related.status in BOOK_STATUS_MAP
-                    ? BOOK_STATUS_MAP[related.status as keyof typeof BOOK_STATUS_MAP]
-                    : related.status || BOOK_STATUS_MAP[BOOK_STATUS.READING]}{" "}
-                  <TimeAgo ts={related.indexedAt} />
-                </span>
-                {related.stars && (
-                  <span class="text-muted-foreground">
-                    {" "}
-                    - rated {starsToDisplayRating(related.stars)}
-                  </span>
-                )}
-                {related.review && <span class="text-muted-foreground"> - reviewed</span>}
-              </div>
-            </a>
-          );
-        })}
-      </div>
-      {remaining > 0 && (
-        <p
-          class="px-1 text-xs text-muted-foreground"
-          style={{ fontVariantNumeric: "tabular-nums" }}
-        >
-          + {remaining} more {remaining === 1 ? "person" : "people"}
-        </p>
+    <div>
+      {readers.slice(0, 6)}
+      {readers.length > 6 && (
+        <details>
+          <summary class="cursor-pointer py-3 text-sm font-semibold text-primary">
+            {readers.length - 6} more {readers.length === 7 ? "reader" : "readers"}
+          </summary>
+          {readers.slice(6)}
+          {remaining > 0 && (
+            <p class="py-2 text-sm text-muted-foreground">
+              Showing the latest {readers.length} of {totalOthersCount} readers
+            </p>
+          )}
+        </details>
       )}
     </div>
   );
@@ -196,6 +199,78 @@ export const BookInfo: FC<{
     loadGenresForHiveBook(c.get("ctx").db, book.id),
   ]);
   endTime(c, "db_parallel_queries");
+  const shelfOwners = [...new Set(bookOnShelves.slice(0, 12).map((s) => s.userDid))];
+  const [shelfBooks, owners] = await Promise.all([
+    listBookShelfPreviews(
+      c.get("ctx").db,
+      bookOnShelves.map((s) => s.uri),
+    ),
+    getProfiles({
+      ctx: c.get("ctx"),
+      dids: shelfOwners,
+      publicOnly: true,
+      waitForRefresh: false,
+    }),
+  ]);
+  const shelfPreview = (shelf: (typeof bookOnShelves)[number]) => {
+    const owner = owners.find((p) => p.did === shelf.userDid);
+    const own = shelf.userDid === did;
+    const actor = actorLinkId(shelf.userDid, own ? userHandle : owner?.handle);
+    const path = `/shelves/${actor}/${shelf.uri.split("/").at(-1)}`;
+    const recent = shelfBooks.filter((row) => row.listUri === shelf.uri);
+    const others = recent.filter((row) => row.hiveId !== book.id);
+    const covers = (others.length ? others : recent).slice(0, 3);
+    return (
+      <div key={shelf.uri} class="flex min-h-20 items-center gap-2 py-2">
+        <div class="min-w-0 flex-1">
+          <a href={path} class="font-semibold hover:underline [overflow-wrap:anywhere]">
+            {shelf.name}
+          </a>
+          <a
+            href={`/profile/${actor}`}
+            class="mt-1 flex items-center gap-2 text-sm text-muted-foreground hover:underline"
+          >
+            {owner?.avatar && (
+              <img
+                src={avatarImageUrl(shelf.userDid, { size: 64 })}
+                loading="lazy"
+                alt=""
+                class="size-6 shrink-0 rounded-full object-cover"
+              />
+            )}
+            <span class="truncate">
+              {own
+                ? "Your shelf"
+                : owner?.displayName || (owner?.handle ? `@${owner.handle}` : "View reader")}
+            </span>
+          </a>
+        </div>
+        {covers.length > 0 && (
+          <a
+            href={path}
+            aria-label={`Preview ${shelf.name}: ${covers.map((row) => row.title || row.embeddedTitle).join(", ")}`}
+            class="shrink-0"
+          >
+            <ShelfSample books={covers} />
+          </a>
+        )}
+        {own && (
+          <form method="post" action={`${path}/remove`}>
+            <input type="hidden" name="itemUri" value={shelf.itemUri} />
+            <input type="hidden" name="returnTo" value={`/books/${book.id}`} />
+            <button
+              type="submit"
+              title={`Remove from ${shelf.name}`}
+              aria-label={`Remove from ${shelf.name}`}
+              class="icon-action btn-danger inline-flex text-xl"
+            >
+              ×
+            </button>
+          </form>
+        )}
+      </div>
+    );
+  };
   const usersBook = rawUserBook ? hydrateUserBook(rawUserBook) : undefined;
   const progressHistory = usersBook
     ? await listProgressHistory({ db: c.get("ctx").db, userDid: did, hiveId: book.id })
@@ -220,10 +295,13 @@ export const BookInfo: FC<{
 
   const genericShareHref = `https://bsky.app/intent/compose?text=${encodeURIComponent(`Check out "${book.title}" by ${firstAuthor} on BookHive \u{1F4DA}\u{1F499} ${origin ? `${origin}/books/${book.id}` : ""}`)}`;
 
-  const pubDetails: string[] = [];
-  if (meta.publicationYear) pubDetails.push(String(meta.publicationYear));
-  if (meta?.publisher) pubDetails.push(meta.publisher);
-  if (meta?.language) pubDetails.push(meta.language);
+  const edition = [
+    ["Pages", meta.numPages],
+    ["Published", meta.publicationYear],
+    ["Language", meta.language],
+    ["Publisher", meta.publisher],
+  ].filter(([, value]) => value);
+  const rating = hiveRatingToDisplayRating(book.rating);
 
   // Initial state for the islands (src/client/components/book). The forms
   // below are the pre-hydration paint, and all a no-JS visitor gets.
@@ -238,387 +316,350 @@ export const BookInfo: FC<{
     : null;
 
   return (
-    <div class="mx-auto max-w-4xl space-y-8">
+    <div class="book-spread mx-auto max-w-5xl space-y-6">
       {/* ===== SECTION 1: Book Hero ===== */}
-      <div class="card">
-        <div class="card-body">
-          <div class="flex flex-col gap-6 md:flex-row md:gap-8">
-            {/* Cover */}
-            <div class="mx-auto w-48 shrink-0 md:mx-0 md:w-52">
-              <div class="relative m-0 grid cursor-default break-inside-avoid">
-                <div class="relative">
-                  <div class="absolute top-[1%] left-4 h-[96%] w-[90%] rounded-r-md border border-gray-400 bg-white shadow-[10px_40px_40px_-10px_rgba(0,0,0,0.12),inset_-2px_0_0_gray,inset_-3px_0_0_#dbdbdb,inset_-4px_0_0_white,inset_-5px_0_0_#dbdbdb,inset_-6px_0_0_white,inset_-7px_0_0_#dbdbdb,inset_-8px_0_0_white,inset_-9px_0_0_#dbdbdb]" />
-                  <div class="relative -translate-x-[10px] scale-x-[0.94] -rotate-y-[15deg] transform cursor-pointer rounded-r-md leading-none shadow-[6px_6px_18px_-2px_rgba(0,0,0,0.2),24px_28px_40px_-6px_rgba(0,0,0,0.1)] transition-[transform,box-shadow] duration-300 ease-in-out perspective-[2000px] hover:translate-x-0 hover:scale-x-100 hover:rotate-y-0 hover:shadow-[6px_6px_12px_-1px_rgba(0,0,0,0.1),20px_14px_16px_-6px_rgba(0,0,0,0.1)]">
-                    <img
-                      src={
-                        coverImageUrl(book.id) ?? sourceCoverImageUrl(book.cover || book.thumbnail)
-                      }
-                      alt={`Cover of ${book.title}`}
-                      decoding="async"
-                      /* The LCP element on /books/:id; aspect-2/3 already reserves the box, so this only affects fetch order, not layout. */
-                      fetchpriority="high"
-                      class="book-cover col-span-1 row-span-full aspect-2/3 w-full rounded-r-md object-cover outline outline-1 outline-black/5"
-                      style={`--book-cover-name: book-cover-${book.id}`}
-                    />
-                    <div class="absolute top-0 z-[5] ml-4 h-full w-5 border-l-2 border-black/5 bg-gradient-to-r from-white/20 to-transparent transition-[margin] duration-500 group-hover:ml-[14px]" />
-                    <div class="absolute top-0 right-0 z-[4] h-full w-[90%] rounded bg-gradient-to-r from-transparent to-white/20 opacity-10 transition-opacity duration-500" />
-                  </div>
-                </div>
+      <div class="book-front">
+        <div class="book-opening">
+          {/* Cover */}
+          <div class="book-stage">
+            <div class="book-binding">
+              <img
+                src={coverImageUrl(book.id) ?? sourceCoverImageUrl(book.cover || book.thumbnail)}
+                alt={`Cover of ${book.title}`}
+                decoding="async"
+                /* The LCP element on /books/:id; aspect-2/3 already reserves the box, so this only affects fetch order, not layout. */
+                fetchpriority="high"
+                class="book-cover block aspect-2/3 w-full rounded-r-md object-cover"
+                style={`--book-cover-name: book-cover-${book.id}`}
+              />
+            </div>
+          </div>
+
+          {/* Info */}
+          <div class="book-imprint">
+            <div class="flex items-center gap-2">
+              {seriesData?.title && (
+                <p class="font-semibold text-sm text-muted-foreground">
+                  {seriesData.title}
+                  {seriesData.position && ` · Book ${seriesData.position}`}
+                </p>
+              )}
+              <ShareMenu
+                class="ml-auto"
+                buttonClass="btn-sm"
+                blueskyHref={shareHref || genericShareHref}
+                copyPath={`/books/${book.id}`}
+                rssPath={`/rss/book/${book.id}`}
+              />
+            </div>
+            <h1
+              class="book-title text-foreground mb-1 font-bold"
+              style={`--book-title-name: book-title-${book.id}; text-wrap: balance`}
+            >
+              {book.title}
+            </h1>
+            <p class="mb-3 text-lg text-muted-foreground">
+              by{" "}
+              {authors.map((author, index, array) => (
+                <Fragment key={author}>
+                  <a
+                    href={`/authors/${encodeURIComponent(author)}`}
+                    class="text-primary hover:text-primary/80 hover:underline"
+                  >
+                    {author}
+                  </a>
+                  {index < array.length - 1 && ", "}
+                </Fragment>
+              ))}
+            </p>
+
+            {/* Rating display */}
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums text-muted-foreground">
+              {rating ? (
+                <>
+                  <strong class="text-2xl text-foreground">{rating}</strong>
+                  <StarDisplay rating={rating} />
+                </>
+              ) : (
+                <span>No ratings yet</span>
+              )}
+              <div class="flex flex-wrap gap-x-3">
+                {!!book.ratingsCount && <span>{book.ratingsCount.toLocaleString()} ratings</span>}
+                {book.sourceUrl && (
+                  <a
+                    href={book.sourceUrl}
+                    class="text-primary hover:underline"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {book.source} ↗
+                  </a>
+                )}
               </div>
             </div>
 
-            {/* Info */}
-            <div class="flex-1">
-              <h1
-                class="book-title text-foreground mb-1 text-2xl font-bold md:text-3xl"
-                style={`--book-title-name: book-title-${book.id}; text-wrap: balance`}
-              >
-                {book.title}
-              </h1>
-              <p class="mb-3 text-lg text-muted-foreground">
-                by{" "}
-                {authors.map((author, index, array) => (
-                  <Fragment key={author}>
-                    <a
-                      href={`/authors/${encodeURIComponent(author)}`}
-                      class="text-primary hover:text-primary/80 hover:underline"
-                    >
-                      {author}
-                    </a>
-                    {index < array.length - 1 && ", "}
-                  </Fragment>
+            {edition.length > 0 && (
+              <dl class="book-edition">
+                {edition.map(([label, value]) => (
+                  <div key={label}>
+                    <dt class="text-sm text-muted-foreground">{label}</dt>
+                    <dd class="font-semibold tabular-nums">{value}</dd>
+                  </div>
                 ))}
-              </p>
+              </dl>
+            )}
 
-              {/* Rating display */}
-              <div class="mb-4 flex items-center gap-2">
-                <StarDisplay rating={hiveRatingToDisplayRating(book.rating) ?? 0} />
-                {book.rating && (
-                  <span
-                    class="text-lg font-semibold"
-                    style={{ fontVariantNumeric: "tabular-nums" }}
+            {/* === Action Row === */}
+            <div class="book-controls">
+              <div class="flex flex-wrap items-center gap-2">
+                {actionProps && (
+                  <div
+                    id="mount-book-actions"
+                    class="contents"
+                    data-props={JSON.stringify(actionProps)}
                   >
-                    {hiveRatingToDisplayRating(book.rating)}
-                  </span>
-                )}
-                {book.ratingsCount && (
-                  <span
-                    class="text-sm text-muted-foreground"
-                    style={{ fontVariantNumeric: "tabular-nums" }}
-                  >
-                    ({book.ratingsCount.toLocaleString()} ratings)
-                  </span>
-                )}
-              </div>
-
-              {/* === Action Row === */}
-              <div class="mb-5 space-y-3">
-                <div class="flex flex-wrap items-center gap-2">
-                  {actionProps && (
-                    <div
-                      id="mount-book-actions"
-                      class="contents"
-                      data-props={JSON.stringify(actionProps)}
-                    >
-                      {/* Status dropdown */}
-                      <div class="relative">
-                        <form action="/books" method="post" id="status-form">
-                          <input type="hidden" name="authors" value={book.authors} />
-                          <input type="hidden" name="title" value={book.title} />
-                          <input type="hidden" name="hiveId" value={book.id} />
-                          {book.cover && (
-                            <input type="hidden" name="coverImage" value={book.cover} />
-                          )}
-                          {usersBook?.stars && (
-                            <input type="hidden" name="stars" value={String(usersBook.stars)} />
-                          )}
-                          {usersBook?.review && (
-                            <input type="hidden" name="review" value={usersBook.review} />
-                          )}
-                          {usersBook?.owned ? <input type="hidden" name="owned" value="1" /> : null}
-                          {usersBook?.startedAt ? (
-                            <input type="hidden" name="startedAt" value={usersBook.startedAt} />
-                          ) : (
-                            <input type="hidden" name="startedAt" id="auto-started-at" value="" />
-                          )}
-                          {usersBook?.finishedAt ? (
-                            <input type="hidden" name="finishedAt" value={usersBook.finishedAt} />
-                          ) : (
-                            <input type="hidden" name="finishedAt" id="auto-finished-at" value="" />
-                          )}
-
-                          <button
-                            type="button"
-                            aria-haspopup="listbox"
-                            aria-expanded="false"
-                            id="status-dropdown"
-                            class={`focus-ring peer min-h-10 cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition-[background-color,scale] duration-150 active:scale-[0.96] ${
-                              usersBook?.status
-                                ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                                : "bg-accent text-accent-foreground hover:bg-accent/80"
-                            }`}
-                          >
-                            <span class="flex items-center gap-1.5 capitalize">
-                              <span>
-                                {(usersBook?.status &&
-                                  (usersBook.status in BOOK_STATUS_MAP
-                                    ? BOOK_STATUS_MAP[
-                                        usersBook.status as keyof typeof BOOK_STATUS_MAP
-                                      ]
-                                    : usersBook.status)) ||
-                                  "Want to Read"}
-                              </span>
-                              <ChevronDown class="h-4 w-4 opacity-70" />
-                            </span>
-                          </button>
-
-                          <div
-                            role="listbox"
-                            id="status-dropdown-menu"
-                            class="invisible absolute z-10 mt-1 w-48 rounded-lg bg-card opacity-0 shadow-lg ring-1 ring-border transition-[opacity,visibility] duration-100 ease-in-out peer-aria-expanded:visible peer-aria-expanded:opacity-100"
-                          >
-                            <div class="p-1">
-                              {[
-                                { value: BOOK_STATUS.FINISHED, label: "Read" },
-                                { value: BOOK_STATUS.READING, label: "Reading" },
-                                { value: BOOK_STATUS.WANTTOREAD, label: "Want to Read" },
-                                { value: BOOK_STATUS.ABANDONED, label: "Abandoned" },
-                              ].map((status) => (
-                                <button
-                                  key={status.value}
-                                  type="submit"
-                                  role="option"
-                                  aria-selected={usersBook?.status === status.value}
-                                  name="status"
-                                  value={status.value}
-                                  class={`focus-ring relative my-0.5 min-h-10 w-full cursor-pointer rounded-[4px] px-3 py-2 text-left text-sm ${
-                                    usersBook?.status === status.value
-                                      ? "bg-primary text-primary-foreground"
-                                      : "text-foreground hover:bg-muted"
-                                  }`}
-                                >
-                                  <span class="block truncate">{status.label}</span>
-                                  {usersBook?.status === status.value && (
-                                    <span
-                                      class="absolute inset-y-0 right-2 flex items-center"
-                                      aria-hidden="true"
-                                    >
-                                      <CheckSolid class="h-4 w-4" />
-                                    </span>
-                                  )}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        </form>
-
-                        {/* Makes the fallback dropdown work before the island
-                            loads; hydration detaches these nodes. */}
-                        <Script
-                          script={(document) => {
-                            const dropdown = document.getElementById("status-dropdown");
-                            const menu = document.getElementById("status-dropdown-menu");
-                            if (!dropdown || !menu) return;
-                            dropdown.addEventListener("click", () => {
-                              dropdown.setAttribute(
-                                "aria-expanded",
-                                dropdown.getAttribute("aria-expanded") === "true"
-                                  ? "false"
-                                  : "true",
-                              );
-                            });
-                            document.addEventListener("click", (e) => {
-                              if (
-                                dropdown.getAttribute("aria-expanded") === "true" &&
-                                !dropdown.contains(e.target as any) &&
-                                !menu.contains(e.target as any)
-                              ) {
-                                dropdown.setAttribute("aria-expanded", "false");
-                              }
-                            });
-                          }}
-                        />
-                      </div>
-
-                      {/* Owned toggle */}
-                      <form action="/books" method="post">
+                    {/* Status dropdown */}
+                    <div class="relative">
+                      <form action="/books" method="post" id="status-form">
                         <input type="hidden" name="authors" value={book.authors} />
                         <input type="hidden" name="title" value={book.title} />
                         <input type="hidden" name="hiveId" value={book.id} />
                         {book.cover && <input type="hidden" name="coverImage" value={book.cover} />}
-                        {usersBook?.status && (
-                          <input type="hidden" name="status" value={usersBook.status} />
-                        )}
                         {usersBook?.stars && (
                           <input type="hidden" name="stars" value={String(usersBook.stars)} />
                         )}
                         {usersBook?.review && (
                           <input type="hidden" name="review" value={usersBook.review} />
                         )}
-                        {usersBook?.startedAt && (
+                        {usersBook?.owned ? <input type="hidden" name="owned" value="1" /> : null}
+                        {usersBook?.startedAt ? (
                           <input type="hidden" name="startedAt" value={usersBook.startedAt} />
+                        ) : (
+                          <input type="hidden" name="startedAt" id="auto-started-at" value="" />
                         )}
-                        {usersBook?.finishedAt && (
+                        {usersBook?.finishedAt ? (
                           <input type="hidden" name="finishedAt" value={usersBook.finishedAt} />
+                        ) : (
+                          <input type="hidden" name="finishedAt" id="auto-finished-at" value="" />
                         )}
+
                         <button
-                          type="submit"
-                          name="owned"
-                          value={usersBook?.owned ? "false" : "true"}
-                          class={`focus-ring min-h-10 cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold shadow-sm transition-[background-color,scale] duration-150 active:scale-[0.96] ${
-                            usersBook?.owned
-                              ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                              : "bg-accent text-accent-foreground hover:bg-accent/80"
-                          }`}
+                          type="button"
+                          aria-haspopup="listbox"
+                          aria-expanded="false"
+                          id="status-dropdown"
+                          class={`peer btn btn-outline ${usersBook?.status ? "is-selected" : ""}`}
                         >
-                          <span class="flex items-center gap-1.5">
-                            <Book class="h-4 w-4" />
-                            {usersBook?.owned ? "Owned" : "Own"}
+                          <span class="flex items-center gap-1.5 capitalize">
+                            <span>
+                              {(usersBook?.status &&
+                                (usersBook.status in BOOK_STATUS_MAP
+                                  ? BOOK_STATUS_MAP[
+                                      usersBook.status as keyof typeof BOOK_STATUS_MAP
+                                    ]
+                                  : usersBook.status)) ||
+                                "Want to Read"}
+                            </span>
+                            <ChevronDown class="h-4 w-4 opacity-70" />
                           </span>
                         </button>
+
+                        <div
+                          role="listbox"
+                          id="status-dropdown-menu"
+                          class="invisible absolute z-10 mt-1 w-48 rounded-lg bg-card opacity-0 shadow-lg ring-1 ring-border transition-[opacity,visibility] duration-100 ease-in-out peer-aria-expanded:visible peer-aria-expanded:opacity-100"
+                        >
+                          <div class="p-1">
+                            {[
+                              { value: BOOK_STATUS.FINISHED, label: "Read" },
+                              { value: BOOK_STATUS.READING, label: "Reading" },
+                              { value: BOOK_STATUS.WANTTOREAD, label: "Want to Read" },
+                              { value: BOOK_STATUS.ABANDONED, label: "Abandoned" },
+                            ].map((status) => (
+                              <button
+                                key={status.value}
+                                type="submit"
+                                role="option"
+                                aria-selected={usersBook?.status === status.value}
+                                name="status"
+                                value={status.value}
+                                class={`focus-ring relative my-0.5 min-h-10 w-full cursor-pointer rounded-[4px] px-3 py-2 text-left text-sm ${
+                                  usersBook?.status === status.value
+                                    ? "bg-[var(--butter)] font-semibold text-foreground"
+                                    : "text-foreground hover:bg-muted"
+                                }`}
+                              >
+                                <span class="block truncate">{status.label}</span>
+                                {usersBook?.status === status.value && (
+                                  <span
+                                    class="absolute inset-y-0 right-2 flex items-center"
+                                    aria-hidden="true"
+                                  >
+                                    <CheckSolid class="h-4 w-4" />
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       </form>
-                    </div>
-                  )}
 
-                  {/* Logged-out CTA — without it the action row reads as an empty strip and an anonymous visitor has no way to act on the book. */}
-                  {!did && (
-                    <a href="/login" class="btn btn-primary min-h-10">
-                      Add to your library
-                    </a>
-                  )}
-
-                  {/* Share dropdown */}
-                  <ShareMenu
-                    class="ml-auto"
-                    buttonClass="btn-sm"
-                    blueskyHref={shareHref || genericShareHref}
-                    copyPath={`/books/${book.id}`}
-                    rssPath={`/rss/book/${book.id}`}
-                  />
-                </div>
-              </div>
-
-              {/* Timestamp for logged-in users */}
-              {did && (
-                <div id="mount-book-timestamp">
-                  {usersBook && (
-                    <p class="mb-4 text-sm text-muted-foreground">
-                      {usersBook.finishedAt
-                        ? "Finished"
-                        : usersBook.startedAt
-                          ? "Started"
-                          : "Added"}
-                      :{" "}
-                      <TimeAgo
-                        ts={usersBook.finishedAt ?? usersBook.startedAt ?? usersBook.createdAt}
-                        class="text-sm"
+                      {/* Makes the fallback dropdown work before the island
+                            loads; hydration detaches these nodes. */}
+                      <Script
+                        script={(document) => {
+                          const dropdown = document.getElementById("status-dropdown");
+                          const menu = document.getElementById("status-dropdown-menu");
+                          if (!dropdown || !menu) return;
+                          dropdown.addEventListener("click", () => {
+                            dropdown.setAttribute(
+                              "aria-expanded",
+                              dropdown.getAttribute("aria-expanded") === "true" ? "false" : "true",
+                            );
+                          });
+                          document.addEventListener("click", (e) => {
+                            if (
+                              dropdown.getAttribute("aria-expanded") === "true" &&
+                              !dropdown.contains(e.target as any) &&
+                              !menu.contains(e.target as any)
+                            ) {
+                              dropdown.setAttribute("aria-expanded", "false");
+                            }
+                          });
+                        }}
                       />
-                    </p>
-                  )}
-                </div>
-              )}
+                    </div>
 
-              {/* Metadata row */}
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                {pubDetails.length > 0 && <span>{pubDetails.join(" \u00B7 ")}</span>}
-                {meta?.numPages && <span class="tabular-nums">{meta.numPages} pages</span>}
-                {seriesData && (
-                  <span>
-                    {seriesData.title}
-                    {seriesData.position && ` (Book ${seriesData.position})`}
-                  </span>
+                    {/* Owned toggle */}
+                    <form action="/books" method="post">
+                      <input type="hidden" name="authors" value={book.authors} />
+                      <input type="hidden" name="title" value={book.title} />
+                      <input type="hidden" name="hiveId" value={book.id} />
+                      {book.cover && <input type="hidden" name="coverImage" value={book.cover} />}
+                      {usersBook?.status && (
+                        <input type="hidden" name="status" value={usersBook.status} />
+                      )}
+                      {usersBook?.stars && (
+                        <input type="hidden" name="stars" value={String(usersBook.stars)} />
+                      )}
+                      {usersBook?.review && (
+                        <input type="hidden" name="review" value={usersBook.review} />
+                      )}
+                      {usersBook?.startedAt && (
+                        <input type="hidden" name="startedAt" value={usersBook.startedAt} />
+                      )}
+                      {usersBook?.finishedAt && (
+                        <input type="hidden" name="finishedAt" value={usersBook.finishedAt} />
+                      )}
+                      <button
+                        type="submit"
+                        name="owned"
+                        value={usersBook?.owned ? "false" : "true"}
+                        aria-pressed={usersBook?.owned ? "true" : "false"}
+                        class="btn btn-outline"
+                      >
+                        <span class="flex items-center gap-1.5">
+                          <Book class="h-4 w-4" />
+                          {usersBook?.owned ? "Owned" : "Own"}
+                        </span>
+                      </button>
+                    </form>
+                  </div>
                 )}
-                {book.sourceUrl && (
-                  <a
-                    href={book.sourceUrl}
-                    class="inline-flex items-center gap-1 text-primary hover:underline"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {book.source}
-                    <svg
-                      class="h-3 w-3"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6" />
-                      <path d="m21 3-9 9" />
-                      <path d="M15 3h6v6" />
-                    </svg>
+
+                {/* Logged-out CTA — without it the action row reads as an empty strip and an anonymous visitor has no way to act on the book. */}
+                {!did && (
+                  <a href="/login" class="btn btn-primary min-h-10">
+                    Add to your library
+                  </a>
+                )}
+
+                {did && (
+                  <a class="btn btn-ghost btn-sm" href="#mount-book-activity">
+                    Activity ↓
                   </a>
                 )}
               </div>
-
-              {/* Genre tags */}
-              {genres.length > 0 && (
-                <div class="mt-3 flex flex-wrap gap-1.5">
-                  {genres.map((genre: string, index: number) => (
-                    <a
-                      key={index}
-                      href={`/explore/genres/${encodeURIComponent(genre)}`}
-                      class="genre-name min-h-10 inline-flex items-center rounded-full bg-muted px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/80"
-                      style={`--genre-name: ${viewTransitionName("genre", genre)}`}
-                    >
-                      {genre}
-                    </a>
-                  ))}
-                </div>
-              )}
             </div>
+
+            {/* Timestamp for logged-in users */}
+            {did && (
+              <div id="mount-book-timestamp">
+                {usersBook && (
+                  <p class="mb-4 text-sm text-muted-foreground">
+                    {usersBook.finishedAt ? "Finished" : usersBook.startedAt ? "Started" : "Added"}:{" "}
+                    <TimeAgo
+                      ts={usersBook.finishedAt ?? usersBook.startedAt ?? usersBook.createdAt}
+                      class="text-sm"
+                    />
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
+
+        {/* Genre tags */}
+        {genres.length > 0 && (
+          <div class="book-subjects flex flex-wrap gap-1.5">
+            {genres.map((genre: string, index: number) => (
+              <a
+                key={index}
+                href={`/explore/genres/${encodeURIComponent(genre)}`}
+                class="genre-name min-h-10 inline-flex items-center rounded-full bg-muted px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/80"
+                style={`--genre-name: ${viewTransitionName("genre", genre)}`}
+              >
+                {genre}
+              </a>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ===== SECTION 2: Description (clamped to 10 lines) ===== */}
       {book.description && (
-        <div class="card">
-          <div class="card-body">
-            <h2 class="card-title mb-3">Description</h2>
-            <input type="checkbox" id="desc-expand" class="peer hidden" />
-            <div
-              class="text-foreground/90 max-w-none leading-relaxed peer-checked:line-clamp-none"
-              style="display: -webkit-box; -webkit-line-clamp: 10; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty"
-              id="desc-content"
-              dangerouslySetInnerHTML={{ __html: book.description }}
-            />
-            <label
-              htmlFor="desc-expand"
-              id="desc-toggle"
-              class="mt-2 hidden cursor-pointer text-sm font-medium text-primary hover:underline"
-            >
-              Show more
-            </label>
-            <Script
-              script={(document) => {
-                const content = document.getElementById("desc-content");
-                const toggle = document.getElementById("desc-toggle");
-                const checkbox = document.getElementById("desc-expand") as HTMLInputElement;
-                if (!content || !toggle || !checkbox) return;
-                // Check if content is actually clamped
-                if (content.scrollHeight > content.clientHeight + 2) {
-                  toggle.classList.remove("hidden");
-                }
-                checkbox.addEventListener("change", () => {
-                  if (checkbox.checked) {
-                    content.style.display = "block";
-                    content.style.webkitLineClamp = "unset";
-                    content.style.overflow = "visible";
-                    toggle.textContent = "Show less";
-                  } else {
-                    content.style.display = "-webkit-box";
-                    content.style.webkitLineClamp = "10";
-                    content.style.overflow = "hidden";
-                    toggle.textContent = "Show more";
-                  }
-                });
-              }}
-            />
-          </div>
-        </div>
+        <section class="book-section book-synopsis">
+          <h2 class="card-title mb-3">Description</h2>
+          <div
+            class="text-foreground/90 text-pretty"
+            id="desc-content"
+            dangerouslySetInnerHTML={{ __html: book.description }}
+          />
+          <button
+            type="button"
+            aria-controls="desc-content"
+            aria-expanded="false"
+            id="desc-toggle"
+            class="focus-ring mt-2 hidden min-h-10 cursor-pointer text-sm font-medium text-primary hover:underline"
+          >
+            Show more
+          </button>
+          <Script
+            script={(document) => {
+              const content = document.getElementById("desc-content");
+              const toggle = document.getElementById("desc-toggle");
+              if (!content || !toggle) return;
+              let expanded = false;
+              const measure = () => {
+                toggle.classList.toggle(
+                  "hidden",
+                  !expanded && content.scrollHeight <= content.clientHeight + 2,
+                );
+              };
+              content.classList.add("line-clamp-10");
+              measure();
+              window.addEventListener("resize", measure);
+              window.addEventListener("load", measure);
+              toggle.addEventListener("click", () => {
+                expanded = !expanded;
+                content.classList.toggle("line-clamp-10", !expanded);
+                toggle.setAttribute("aria-expanded", String(expanded));
+                toggle.textContent = expanded ? "Show less" : "Show more";
+                measure();
+              });
+            }}
+          />
+        </section>
       )}
 
       {/* ===== SECTION 3: Your Activity (auth'd, unified form) ===== */}
@@ -740,7 +781,7 @@ export const BookInfo: FC<{
 
                     {/* Expandable: chapters & percent */}
                     <details class="mt-3">
-                      <summary class="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
+                      <summary class="min-h-10 content-center cursor-pointer text-sm text-muted-foreground hover:text-foreground">
                         More options (chapters, manual %)
                       </summary>
                       <div class="mt-3 space-y-3">
@@ -817,10 +858,7 @@ export const BookInfo: FC<{
                 )}
 
                 {/* Save button */}
-                <button
-                  type="submit"
-                  class="btn btn-primary w-full transition-[scale] duration-150 active:scale-[0.96] sm:w-auto"
-                >
+                <button type="submit" class="btn btn-primary w-full sm:w-auto">
                   Save
                 </button>
               </div>
@@ -856,11 +894,7 @@ export const BookInfo: FC<{
             {/* Delete - separated, with confirmation */}
             {usersBook && (
               <div class="border-t border-border pt-4">
-                <button
-                  type="button"
-                  id="delete-book-btn"
-                  class="min-h-10 inline-flex items-center cursor-pointer text-xs text-muted-foreground hover:text-destructive"
-                >
+                <button type="button" id="delete-book-btn" class="btn btn-danger btn-sm">
                   Remove from library
                 </button>
                 <dialog
@@ -903,328 +937,267 @@ export const BookInfo: FC<{
       )}
 
       {/* ===== SECTION 3b: Reading Timeline =====
-          Its own card, outside #mount-book-activity: mountBookIslands replaces that element's
+          Outside #mount-book-activity: mountBookIslands replaces that element's
           children on hydration, and progressHistory isn't in BookActionsProps, so nesting it
           in there would make the timeline paint and then vanish. */}
       {did && progressHistory.length > 0 && (
-        <div class="card">
-          <div class="card-body">
-            <h2 class="card-title mb-3">Reading Timeline</h2>
-            <ul class="space-y-1.5 text-sm">
-              {progressHistory.map((entry, i) => (
-                <li
-                  key={`${entry.createdAt}-${i}`}
-                  class="flex items-baseline justify-between gap-2"
-                  style={{ fontVariantNumeric: "tabular-nums" }}
-                >
-                  <span class="text-foreground">
-                    Page {entry.currentPage}
-                    {entry.totalPages ? ` of ${entry.totalPages}` : ""}
-                    {entry.percent != null && (
-                      <span class="text-muted-foreground ml-1">({entry.percent}%)</span>
-                    )}
-                  </span>
-                  <time datetime={entry.createdAt} class="shrink-0 text-xs text-muted-foreground">
-                    {format(new Date(entry.createdAt), "MMM d, yyyy")}
-                  </time>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        <section class="book-section">
+          <h2 class="card-title mb-3">Reading Timeline</h2>
+          <ul class="space-y-1.5 text-sm">
+            {progressHistory.map((entry, i) => (
+              <li
+                key={`${entry.createdAt}-${i}`}
+                class="flex items-baseline justify-between gap-2"
+                style={{ fontVariantNumeric: "tabular-nums" }}
+              >
+                <span class="text-foreground">
+                  Page {entry.currentPage}
+                  {entry.totalPages ? ` of ${entry.totalPages}` : ""}
+                  {entry.percent != null && (
+                    <span class="text-muted-foreground ml-1">({entry.percent}%)</span>
+                  )}
+                </span>
+                <time datetime={entry.createdAt} class="shrink-0 text-xs text-muted-foreground">
+                  {format(new Date(entry.createdAt), "MMM d, yyyy")}
+                </time>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {/* ===== SECTION 4: About the Author ===== */}
       {(meta.authorBio ||
         otherBooksByAuthor.length > 0 ||
         (meta.secondaryAuthors && meta.secondaryAuthors.length > 0)) && (
-        <div class="card">
-          <div class="card-body">
-            <h2 class="card-title mb-3">
-              About{" "}
-              <a
-                href={`/authors/${encodeURIComponent(firstAuthor)}`}
-                class="text-primary hover:text-primary/80 hover:underline"
-              >
-                {firstAuthor}
-              </a>
-            </h2>
-            <div class="space-y-4">
-              {meta?.authorBio && (
-                <>
-                  <input type="checkbox" id="author-expand" class="peer hidden" />
-                  <div
-                    id="author-bio-content"
-                    class="text-muted-foreground max-w-none text-sm leading-relaxed"
-                    style="display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;"
-                    dangerouslySetInnerHTML={{ __html: meta.authorBio }}
-                  />
-                  <label
-                    htmlFor="author-expand"
-                    id="author-bio-toggle"
-                    class="hidden cursor-pointer text-sm font-medium text-primary hover:underline"
-                  >
-                    Show more
-                  </label>
+        <section class="book-section">
+          <h2 class="card-title mb-3">
+            About{" "}
+            <a
+              href={`/authors/${encodeURIComponent(firstAuthor)}`}
+              class="text-primary hover:text-primary/80 hover:underline"
+            >
+              {firstAuthor}
+            </a>
+          </h2>
+          <div class="space-y-4">
+            {meta?.authorBio && (
+              <>
+                <input type="checkbox" id="author-expand" class="peer hidden" />
+                <div
+                  id="author-bio-content"
+                  class="text-muted-foreground max-w-none text-sm leading-relaxed"
+                  style="display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;"
+                  dangerouslySetInnerHTML={{ __html: meta.authorBio }}
+                />
+                <label
+                  htmlFor="author-expand"
+                  id="author-bio-toggle"
+                  class="hidden cursor-pointer text-sm font-medium text-primary hover:underline"
+                >
+                  Show more
+                </label>
+                <Script
+                  script={(document) => {
+                    const content = document.getElementById("author-bio-content");
+                    const toggle = document.getElementById("author-bio-toggle");
+                    const checkbox = document.getElementById("author-expand") as HTMLInputElement;
+                    if (!content || !toggle || !checkbox) return;
+                    if (content.scrollHeight > content.clientHeight + 2) {
+                      toggle.classList.remove("hidden");
+                    }
+                    checkbox.addEventListener("change", () => {
+                      if (checkbox.checked) {
+                        content.style.display = "block";
+                        content.style.webkitLineClamp = "unset";
+                        content.style.overflow = "visible";
+                        toggle.textContent = "Show less";
+                      } else {
+                        content.style.display = "-webkit-box";
+                        content.style.webkitLineClamp = "5";
+                        content.style.overflow = "hidden";
+                        toggle.textContent = "Show more";
+                      }
+                    });
+                  }}
+                />
+              </>
+            )}
+            {meta.secondaryAuthors &&
+              meta.secondaryAuthors.length > 0 &&
+              (() => {
+                const authors = meta.secondaryAuthors!;
+                return (
+                  <div>
+                    <h4 class="mb-1 text-sm font-semibold text-muted-foreground">
+                      Additional Authors
+                    </h4>
+                    <p class="text-sm text-muted-foreground">
+                      {authors.map((author, index) => (
+                        <span key={index}>
+                          {author.name}
+                          {index < authors.length - 1 && ", "}
+                        </span>
+                      ))}
+                    </p>
+                  </div>
+                );
+              })()}
+            {otherBooksByAuthor.length > 0 && (
+              <div class="mt-6">
+                <h4 class="mb-2 text-sm font-semibold text-foreground">Also by this author</h4>
+                <div class="flex flex-wrap gap-3 pb-2">
+                  {otherBooksByAuthor.slice(0, 5).map((other) => {
+                    const bookData = normalizeBookData(other);
+                    return (
+                      <div key={other.id} class="group relative shrink-0">
+                        <BookTooltip book={bookData} position="bottom" />
+                        <a
+                          href={`/books/${other.id}`}
+                          class="block overflow-hidden rounded-lg outline outline-1 outline-black/10 transition-[transform,box-shadow] duration-200 group-hover:-translate-y-1 group-hover:shadow-lg dark:outline-white/10"
+                        >
+                          <CoverImage book={bookData} class="h-28 w-20 object-cover" />
+                        </a>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* ===== SECTION 5: Community ===== */}
+      <div class="book-section reader-community grid items-start gap-8">
+        {/* Who's Reading */}
+        <section>
+          <h2 class="card-title mb-3">Who's Reading This</h2>
+          <Recommendations book={book} did={did} />
+        </section>
+
+        {/* Shelves */}
+        <section class="space-y-3">
+          <h2 class="card-title">Shelves</h2>
+          {bookOnShelves.length > 0 && (
+            <div>
+              {bookOnShelves.slice(0, 6).map(shelfPreview)}
+              {bookOnShelves.length > 6 && (
+                <details>
+                  <summary class="cursor-pointer py-3 text-sm font-semibold text-primary">
+                    {bookOnShelves.length - 6} more{" "}
+                    {bookOnShelves.length === 7 ? "shelf" : "shelves"}
+                  </summary>
+                  {bookOnShelves.slice(6).map(shelfPreview)}
+                </details>
+              )}
+            </div>
+          )}
+
+          {/* Add to shelf */}
+          {did &&
+            userLists.length > 0 &&
+            (() => {
+              const shelvesWithBook = new Set(
+                bookOnShelves.filter((s) => s.userDid === did).map((s) => s.uri),
+              );
+              const availableShelves = userLists.filter((l) => !shelvesWithBook.has(l.uri));
+              if (availableShelves.length === 0) return null;
+              return (
+                <div class="relative">
+                  <form method="post" action="/shelves/add">
+                    <input type="hidden" name="hiveId" value={book.id} />
+                    <button
+                      type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded="false"
+                      id="add-to-shelf-btn"
+                      class="peer btn btn-outline w-full"
+                    >
+                      <span class="flex w-full items-center justify-between">
+                        <span>Add to shelf...</span>
+                        <ChevronDown class="text-muted-foreground h-4 w-4" />
+                      </span>
+                    </button>
+                    <div
+                      role="listbox"
+                      id="add-to-shelf-menu"
+                      class="invisible absolute z-10 mt-1 w-full rounded-md bg-card opacity-0 shadow-lg ring-1 ring-border transition-[opacity,visibility] duration-100 ease-in-out peer-aria-expanded:visible peer-aria-expanded:opacity-100"
+                    >
+                      <div class="p-1">
+                        {availableShelves.map((list) => {
+                          const rkey = list.uri.split("/").at(-1)!;
+                          return (
+                            <button
+                              key={list.uri}
+                              type="submit"
+                              role="option"
+                              name="shelfPath"
+                              value={`${actorLinkId(list.userDid, userHandle)}/${rkey}`}
+                              class="relative my-0.5 min-h-10 w-full cursor-pointer rounded-[4px] px-3 py-2 text-left text-sm text-foreground hover:bg-muted"
+                            >
+                              {list.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </form>
                   <Script
                     script={(document) => {
-                      const content = document.getElementById("author-bio-content");
-                      const toggle = document.getElementById("author-bio-toggle");
-                      const checkbox = document.getElementById("author-expand") as HTMLInputElement;
-                      if (!content || !toggle || !checkbox) return;
-                      if (content.scrollHeight > content.clientHeight + 2) {
-                        toggle.classList.remove("hidden");
-                      }
-                      checkbox.addEventListener("change", () => {
-                        if (checkbox.checked) {
-                          content.style.display = "block";
-                          content.style.webkitLineClamp = "unset";
-                          content.style.overflow = "visible";
-                          toggle.textContent = "Show less";
-                        } else {
-                          content.style.display = "-webkit-box";
-                          content.style.webkitLineClamp = "5";
-                          content.style.overflow = "hidden";
-                          toggle.textContent = "Show more";
+                      const btn = document.getElementById("add-to-shelf-btn");
+                      const menu = document.getElementById("add-to-shelf-menu");
+                      if (!btn || !menu) return;
+                      btn.addEventListener("click", () => {
+                        btn.setAttribute(
+                          "aria-expanded",
+                          btn.getAttribute("aria-expanded") === "true" ? "false" : "true",
+                        );
+                      });
+                      document.addEventListener("click", (e) => {
+                        if (
+                          btn.getAttribute("aria-expanded") === "true" &&
+                          !btn.contains(e.target as any) &&
+                          !menu.contains(e.target as any)
+                        ) {
+                          btn.setAttribute("aria-expanded", "false");
                         }
                       });
                     }}
                   />
-                </>
-              )}
-              {meta.secondaryAuthors &&
-                meta.secondaryAuthors.length > 0 &&
-                (() => {
-                  const authors = meta.secondaryAuthors!;
-                  return (
-                    <div>
-                      <h4 class="mb-1 text-sm font-semibold text-muted-foreground">
-                        Additional Authors
-                      </h4>
-                      <p class="text-sm text-muted-foreground">
-                        {authors.map((author, index) => (
-                          <span key={index}>
-                            {author.name}
-                            {index < authors.length - 1 && ", "}
-                          </span>
-                        ))}
-                      </p>
-                    </div>
-                  );
-                })()}
-              {otherBooksByAuthor.length > 0 && (
-                <div class="mt-6">
-                  <h4 class="mb-2 text-sm font-semibold text-foreground">Also by this author</h4>
-                  <div class="flex flex-wrap gap-3 pb-2">
-                    {otherBooksByAuthor.slice(0, 5).map((other) => {
-                      const bookData = normalizeBookData(other);
-                      return (
-                        <div key={other.id} class="group relative shrink-0">
-                          <BookTooltip book={bookData} position="bottom" />
-                          <a
-                            href={`/books/${other.id}`}
-                            class="block overflow-hidden rounded-lg outline outline-1 outline-black/10 transition-[transform,box-shadow] duration-200 group-hover:-translate-y-1 group-hover:shadow-lg dark:outline-white/10"
-                          >
-                            <CoverImage book={bookData} class="h-28 w-20 object-cover" />
-                          </a>
-                        </div>
-                      );
-                    })}
-                  </div>
                 </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+              );
+            })()}
 
-      {/* ===== SECTION 5: Community ===== */}
-      <div class="grid items-start gap-6 md:grid-cols-2">
-        {/* Who's Reading */}
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">Who's Reading This</h2>
-          </div>
-          <div class="card-body">
-            <Recommendations book={book} did={did} />
-          </div>
-        </div>
-
-        {/* Shelves */}
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">Shelves</h2>
-          </div>
-          <div class="card-body space-y-3">
-            {/* Other users' shelves */}
-            {bookOnShelves.filter((s) => s.userDid !== did).length > 0 && (
-              <div class="flex flex-col gap-1">
-                {bookOnShelves
-                  .filter((s) => s.userDid !== did)
-                  .map((shelf) => {
-                    const rkey = shelf.uri.split("/").at(-1)!;
-                    return (
-                      <a
-                        key={shelf.uri}
-                        href={`/shelves/${shelf.userDid}/${rkey}`}
-                        class="text-sm text-primary hover:underline"
-                      >
-                        {shelf.name}
-                      </a>
-                    );
-                  })}
-              </div>
-            )}
-
-            {/* Your shelves */}
-            {did && bookOnShelves.filter((s) => s.userDid === did).length > 0 && (
-              <div class="rounded-lg border border-primary/20 bg-primary/5 p-3">
-                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-primary">
-                  On your shelves
-                </p>
-                <div class="flex flex-wrap gap-1.5">
-                  {bookOnShelves
-                    .filter((s) => s.userDid === did)
-                    .map((shelf) => {
-                      const rkey = shelf.uri.split("/").at(-1)!;
-                      return (
-                        <div key={shelf.uri} class="flex items-center gap-0.5">
-                          <a
-                            href={`/shelves/${actorLinkId(shelf.userDid, userHandle)}/${rkey}`}
-                            class="badge text-xs hover:bg-primary hover:text-primary-foreground"
-                          >
-                            {shelf.name}
-                          </a>
-                          <form
-                            method="post"
-                            action={`/shelves/${actorLinkId(shelf.userDid, userHandle)}/${rkey}/remove`}
-                            class="inline"
-                          >
-                            <input type="hidden" name="itemUri" value={shelf.itemUri} />
-                            <input type="hidden" name="returnTo" value={`/books/${book.id}`} />
-                            <button
-                              type="submit"
-                              title={`Remove from ${shelf.name}`}
-                              class="relative flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-[color,background-color] duration-150 before:absolute before:inset-[-8px] before:content-[''] hover:bg-destructive/20 hover:text-destructive"
-                            >
-                              <svg
-                                viewBox="0 0 24 24"
-                                class="h-3 w-3"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="2.5"
-                              >
-                                <path d="M18 6L6 18M6 6l12 12" />
-                              </svg>
-                            </button>
-                          </form>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-            )}
-
-            {/* Add to shelf */}
-            {did &&
-              userLists.length > 0 &&
-              (() => {
-                const shelvesWithBook = new Set(
-                  bookOnShelves.filter((s) => s.userDid === did).map((s) => s.uri),
-                );
-                const availableShelves = userLists.filter((l) => !shelvesWithBook.has(l.uri));
-                if (availableShelves.length === 0) return null;
-                return (
-                  <div class="relative">
-                    <form method="post" action="/shelves/add">
-                      <input type="hidden" name="hiveId" value={book.id} />
-                      <button
-                        type="button"
-                        aria-haspopup="listbox"
-                        aria-expanded="false"
-                        id="add-to-shelf-btn"
-                        class="peer w-full cursor-pointer rounded-md bg-card px-3 py-2 text-left text-sm font-medium text-foreground shadow-sm ring-1 ring-border ring-inset hover:bg-muted focus:ring-2 focus:ring-primary focus:outline-none"
-                      >
-                        <span class="flex items-center justify-between">
-                          <span>Add to shelf...</span>
-                          <ChevronDown class="text-muted-foreground h-4 w-4" />
-                        </span>
-                      </button>
-                      <div
-                        role="listbox"
-                        id="add-to-shelf-menu"
-                        class="invisible absolute z-10 mt-1 w-full rounded-md bg-card opacity-0 shadow-lg ring-1 ring-border transition-[opacity,visibility] duration-100 ease-in-out peer-aria-expanded:visible peer-aria-expanded:opacity-100"
-                      >
-                        <div class="p-1">
-                          {availableShelves.map((list) => {
-                            const rkey = list.uri.split("/").at(-1)!;
-                            return (
-                              <button
-                                key={list.uri}
-                                type="submit"
-                                role="option"
-                                name="shelfPath"
-                                value={`${actorLinkId(list.userDid, userHandle)}/${rkey}`}
-                                class="relative my-0.5 w-full cursor-pointer rounded-[4px] px-3 py-2 text-left text-sm text-foreground hover:bg-muted"
-                              >
-                                {list.name}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </form>
-                    <Script
-                      script={(document) => {
-                        const btn = document.getElementById("add-to-shelf-btn");
-                        const menu = document.getElementById("add-to-shelf-menu");
-                        if (!btn || !menu) return;
-                        btn.addEventListener("click", () => {
-                          btn.setAttribute(
-                            "aria-expanded",
-                            btn.getAttribute("aria-expanded") === "true" ? "false" : "true",
-                          );
-                        });
-                        document.addEventListener("click", (e) => {
-                          if (
-                            btn.getAttribute("aria-expanded") === "true" &&
-                            !btn.contains(e.target as any) &&
-                            !menu.contains(e.target as any)
-                          ) {
-                            btn.setAttribute("aria-expanded", "false");
-                          }
-                        });
-                      }}
-                    />
-                  </div>
-                );
-              })()}
-
-            {/* Empty state */}
-            {bookOnShelves.length === 0 && !did && (
-              <p class="text-sm text-muted-foreground">No shelves yet.</p>
-            )}
-          </div>
-        </div>
+          {/* Empty state */}
+          {bookOnShelves.length === 0 && !did && (
+            <a href="/login" class="text-sm text-primary hover:underline">
+              Log in to explore readers’ shelves
+            </a>
+          )}
+          {did && !userLists.length && (
+            <a class="block text-sm font-semibold text-primary hover:underline" href="/shelves/new">
+              Create your first shelf
+            </a>
+          )}
+        </section>
       </div>
 
       {/* ===== SECTION 6: Reviews (always visible) ===== */}
-      <div>
-        <CommentsSection book={book} did={did} reviewId={reviewId}>
-          <h2 class="card-title mb-5">
-            Reviews
-            {reviewCount > 0 && (
-              <span style={{ fontVariantNumeric: "tabular-nums" }}>{` (${reviewCount})`}</span>
-            )}
-          </h2>
-          {reviewCount === 0 && (
-            <p class="mb-4 text-sm text-muted-foreground">
-              No reviews yet.
-              {did ? " Be the first to share your thoughts!" : " Log in to write a review."}
-            </p>
+      <CommentsSection book={book} did={did} reviewId={reviewId}>
+        <h2 class="card-title mb-5">
+          Reviews
+          {reviewCount > 0 && (
+            <span style={{ fontVariantNumeric: "tabular-nums" }}>{` (${reviewCount})`}</span>
           )}
-        </CommentsSection>
-      </div>
+        </h2>
+        {reviewCount === 0 && (
+          <p class="mb-4 text-sm text-muted-foreground">
+            No reviews yet.
+            {did ? " Be the first to share your thoughts!" : " Log in to write a review."}
+          </p>
+        )}
+      </CommentsSection>
     </div>
   );
 };

@@ -11,7 +11,7 @@ export const SimpleNavbar: FC<{ isPds: boolean; homeUrl?: string }> = ({
           href={homeUrl}
           class="flex shrink-0 items-center min-h-10 min-w-10 rounded-md px-2 transition-[transform,background-color] duration-150 ease-out hover:bg-muted active:scale-[0.96]"
         >
-          <img src="/book.svg" alt="" width="24" height="24" />
+          <img src="/book.svg" alt="" width="30" height="39" />
           <span class="ml-2 font-bold">{isPds ? "BookHive.social" : "BookHive"}</span>
         </a>
       </div>

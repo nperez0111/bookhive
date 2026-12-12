@@ -333,17 +333,13 @@ const MobileCard: FC<{
           <button
             type="button"
             aria-pressed={!!book.owned}
-            className="btn btn-ghost mt-3 min-h-10 w-full"
+            className="btn btn-outline mt-3 w-full"
             onClick={() => onUpdate({ owned: book.owned ? 0 : 1 })}
           >
             <span aria-hidden="true">{book.owned ? "✓" : "+"}</span>
             Owned
           </button>
-          <button
-            type="button"
-            className="focus-ring mt-1 inline-flex min-h-10 min-w-10 items-center justify-center self-end rounded-md px-2 text-xs text-destructive transition-[color,background-color] duration-150 hover:bg-destructive/10 hover:text-destructive/80"
-            onClick={onDelete}
-          >
+          <button type="button" className="btn btn-danger btn-sm mt-1 self-end" onClick={onDelete}>
             Remove
           </button>
         </div>
@@ -476,7 +472,7 @@ export const LibraryTable: FC<{
                 title={mode === "grid" ? "Grid view" : "Table View"}
                 aria-label={mode === "grid" ? "Grid view" : "Table View"}
                 aria-pressed={view === mode ? "true" : "false"}
-                className={`focus-ring flex h-10 w-10 items-center justify-center rounded-md border border-border transition-colors ${view === mode ? "bg-primary/15 text-primary" : view === "responsive" ? (mode === "table" ? "text-muted-foreground min-[1201px]:bg-primary/15 min-[1201px]:text-primary" : "bg-primary/15 text-primary min-[1201px]:bg-transparent min-[1201px]:text-muted-foreground") : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+                className={`focus-ring flex h-10 w-10 items-center justify-center rounded-md border border-border transition-colors ${view === mode ? "bg-primary/15 text-foreground" : view === "responsive" ? (mode === "table" ? "text-muted-foreground min-[1201px]:bg-primary/15 min-[1201px]:text-foreground" : "bg-primary/15 text-foreground min-[1201px]:bg-transparent min-[1201px]:text-muted-foreground") : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
                 onClick={() => {
                   viewChosen.current = true;
                   setView(mode);
@@ -621,7 +617,7 @@ export const LibraryTable: FC<{
             <tr>
               <th
                 className="cursor-pointer select-none px-4 py-2 text-left text-sm font-semibold text-foreground transition-colors hover:text-primary"
-                style={{ width: "29%" }}
+                style={{ width: "26%" }}
                 onClick={() => toggleSort("title")}
               >
                 Book
@@ -643,7 +639,7 @@ export const LibraryTable: FC<{
               </th>
               <th
                 className="cursor-pointer select-none px-4 py-2 text-left text-sm font-semibold text-foreground transition-colors hover:text-primary"
-                style={{ width: "11%" }}
+                style={{ width: "16%" }}
                 onClick={() => toggleSort("rating")}
               >
                 Rating
@@ -660,7 +656,7 @@ export const LibraryTable: FC<{
               </th>
               <th
                 className="cursor-pointer select-none px-4 py-2 text-left text-sm font-semibold whitespace-nowrap text-foreground transition-colors hover:text-primary"
-                style={{ width: "20%" }}
+                style={{ width: "19%" }}
                 onClick={() => toggleSort("date")}
               >
                 Dates
@@ -668,7 +664,7 @@ export const LibraryTable: FC<{
               </th>
               <th
                 className="library-js-only px-4 py-2 text-left text-sm font-semibold text-foreground"
-                style={{ width: "10%" }}
+                style={{ width: "9%" }}
               >
                 Actions
               </th>

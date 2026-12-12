@@ -69,7 +69,7 @@ const PromptRow: FC<{
       {action && (
         <button
           type="button"
-          class="btn btn-sm min-h-10"
+          class="btn btn-outline btn-sm"
           disabled={attempt?.state === "pending"}
           onClick={() => action.onClick(doc)}
         >
@@ -245,7 +245,7 @@ const TrackedRow: FC<{
                 }
               }}
             />
-            <button type="button" class="btn btn-ghost btn-sm" disabled={busy} onClick={submit}>
+            <button type="button" class="btn btn-primary btn-sm" disabled={busy} onClick={submit}>
               Save
             </button>
             <button

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 250" fill="none" stroke="#3b2519" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Match the readers in reading-hive.svg. The ledge meets the seat at y=190. -->
+  <defs>
+    <g id="reader">
+      <path d="M-38 28C-106 28-92-31-45 3M38 28C106 28 92-31 45 3" fill="#d5efeb"/>
+      <path d="M-15-35q-2-22-21-26m51 26q2-22 21-26"/>
+      <circle cx="-36" cy="-61" r="3" fill="#3b2519"/><circle cx="36" cy="-61" r="3" fill="#3b2519"/>
+      <ellipse rx="47" ry="42" fill="#ffca3c"/>
+      <path d="M-34 7h8m52 0h8" stroke="#f19162" stroke-width="8"/>
+      <path d="M-6 5Q0 12 6 5" stroke-width="3.5"/>
+    </g>
+    <g id="eyes"><path d="M-17-7v6m34-6v6" stroke-width="7"/></g>
+    <g id="book">
+      <path d="M-50 14Q-24 10 0 27Q24 10 50 14L45 54H-45Z" fill="#fff7de" stroke-width="4"/>
+      <path fill="currentColor" d="M-57 22Q-27 21 0 35Q27 21 57 22L49 65Q25 65 0 76Q-25 65-49 65ZM0 35V75"/>
+      <path d="M-53 40l8 3m98-3-8 3" stroke-width="14"/>
+    </g>
+  </defs>
+  <g transform="translate(100 90) scale(1.15)">
+    <ellipse cy="55" rx="41" ry="32" fill="#ffca3c"/>
+    <path d="M-23 81q-9 10-10 34M21 81q6 15 18 27" stroke-width="6"/>
+    <path d="M-33 115l-8 4m80-11 8 3" stroke-width="12"/>
+    <use href="#reader"/>
+    <use href="#eyes"/>
+    <use href="#book" color="#70aaa1"/>
+  </g>
+</svg>

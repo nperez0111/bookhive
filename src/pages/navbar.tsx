@@ -14,7 +14,7 @@ export const Navbar: FC<{
       <div class="flex h-16 items-center gap-3 px-4 lg:px-6">
         {/* Mobile hamburger - hidden when sidebar visible (md+) */}
         <button
-          class="sidebar-toggle flex size-10 shrink-0 items-center justify-center rounded-md transition-[transform,background-color] duration-150 active:scale-[0.96] md:hidden"
+          class="sidebar-toggle icon-action flex md:hidden"
           aria-label="Toggle menu"
           id="sidebar-toggle"
         >
@@ -39,7 +39,7 @@ export const Navbar: FC<{
           class="flex shrink-0 items-center md:hidden"
           aria-label="BookHive home"
         >
-          <img src="/book.svg" alt="" width="24" height="24" />
+          <img src="/book.svg" alt="" width="30" height="39" />
           <span class="ml-2 hidden font-bold sm:inline">BookHive</span>
         </a>
 
@@ -61,7 +61,7 @@ export const Navbar: FC<{
 
         {/* Account access at every size; the mobile theme toggle stays in the sidebar. */}
         <div class="ml-auto flex shrink-0 items-center gap-2">
-          <ThemeToggle class="hidden md:flex size-10 items-center justify-center rounded-md text-muted-foreground transition-[transform,background-color,color] duration-150 hover:bg-muted hover:text-foreground active:scale-[0.96]" />
+          <ThemeToggle class="hidden md:flex" />
 
           {profile ? (
             <details id="account-menu" class="relative">

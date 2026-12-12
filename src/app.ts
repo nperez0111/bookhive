@@ -13,6 +13,7 @@ import {
   getAssetUrlsFromManifest,
   getInlineCss,
   getAssetPreloadLinks,
+  MARKETING_PAGE_STYLES,
 } from "./lib/manifest";
 import { hasSessionCookie, isPublicallyCachedRoute } from "./core/cacheHeaders";
 import { createContextMiddleware, type AppDeps, type AppEnv, type HonoServer } from "./context";
@@ -77,19 +78,22 @@ export function createApp({ startTime: serverStartTime, deps }: CreateAppOptions
     c.set("assetUrls", resolvedAssets);
     endTime(c, "vite_manifest");
     await next();
-    // Cloudflare's hint cache ignores queries: only shared build assets belong
+    const path = c.req.path;
+    const marketingStyles =
+      path === "/" || path === "/app" ? MARKETING_PAGE_STYLES[path] : undefined;
+    // Cloudflare's hint cache ignores queries: only public build assets belong
     // here, never private data, dev URLs, or CSS that Layout already inlined.
     if (
       manifest &&
       c.req.method === "GET" &&
       c.res.status === 200 &&
-      isPublicallyCachedRoute(c.req.path) &&
+      (marketingStyles || isPublicallyCachedRoute(path)) &&
       !hasSessionCookie(c.req.header("Cookie")) &&
       !c.req.raw.headers.has("Authorization") &&
       !c.res.headers.has("Set-Cookie") &&
       c.res.headers.get("Content-Type")?.includes("text/html")
     ) {
-      const links = getAssetPreloadLinks(resolvedAssets);
+      const links = getAssetPreloadLinks(resolvedAssets, marketingStyles);
       if (links) c.res.headers.append("Link", links);
     }
   });
@@ -239,6 +243,7 @@ export function createApp({ startTime: serverStartTime, deps }: CreateAppOptions
   // edits show up immediately in dev and tests always exercise live renders.
   if (env.isProd) {
     const pageCache = anonPageCache(deps.kv);
+    app.use("/", pageCache);
     // Note: in Hono, "/explore/*" also matches "/explore" itself.
     app.use("/books/*", pageCache);
     app.use("/explore/*", pageCache);

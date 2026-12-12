@@ -5,6 +5,10 @@ touching `<main>`'s classes or basecoat button variants.
 
 ## Website typography
 
+The web display token `--display` shares the Allo `--font-sans` stack for the wordmark, marketing headlines and reading-room headings. The paper, butter and mint surfaces follow `:root` / `.dark`. Keep the light theme colour in Layout and ThemeToggle synchronized with `--background`.
+
+`marketing.tsx` uses `.marketing-page` in `src/marketing-shared.css`. Its tilted phone art clips horizontal overhang locally, outside the application shell. `components/Screenshot.tsx` shares native image markup with `/app`; shared `.marketing-page` selectors hide the inactive theme in every device frame, including the pocket card. Without live activity the community section shows public profile and book detail captures instead of a blank feed.
+
 The shared Tailwind `--font-sans` token in `src/index.css` uses self-hosted
 [Allo v1.0.3](https://github.com/joshpuckett/allo/releases/tag/v1.0.3). The upright web face
 pins the Friendly variable font's optical size at its default (`opsz=14`). This reduces it
@@ -29,30 +33,23 @@ Allo's 1984/2048 and 494/2048 em; the line gap is zero. Width adjustments are ba
 on representative Latin text and can't guarantee identical wrapping. The system
 stack still handles missing local fonts and glyphs outside the fallback ranges.
 
-## App landing is a self-contained editorial surface
+## Illustrated iOS landing
 
-`src/pages/app.tsx` owns `/app`'s header, semantic main and trusted static inline stylesheet
-(rendered with `raw`). Every selector is scoped to `.app-site`/`.app-*`; colours derive
-from the shared site tokens, with no separate landing-page palette. Dark appearance follows the
-existing root `.dark` class and uses the shared `ThemeToggle`/`ThemeToggleScript`.
-Headlines inherit the site's sans-serif family, with bold, tightly tracked headings matching
-the main marketing page. Hero emphasis uses colour rather than a separate italic type style;
-no extra font request or client island is needed. The hero title's responsive size is
-capped by its column width on narrow screens so the font swap doesn't add a line.
-The hero links leave enough horizontal room for the wider fallback label at the
-640px two-column breakpoint, where wrapping would shift the whole hero copy.
-The seven native captures each have light/dark `<picture>` variants selected by the same
-root theme class, with WebP sources, PNG fallbacks and intrinsic dimensions. Only the
-Home variants are eager/high priority. Screenshot filenames carry a capture revision on both
-formats; bump it when replacing captures so CDN/browser caches cannot retain an older
-image under a light/dark filename. Decorative device
-frames and the hero arch are CSS, not replacement app imagery; the gallery unstaggering
-and stacked tablet/FAQ layouts keep narrow screens inside the viewport.
+`src/pages/app.tsx` owns `/app`’s header, main and footer. It shares the `.marketing-page` layout,
+Allo typography, scalloped butter bands, honey links and `ThemeToggle` with `/`. The page-specific
+`.app-*` rules live in `src/app-tour.css`. The hero layers a genuine Home
+capture with `pocket-shelf.svg`, `shelf-reader.svg` and daisies. Keep its 560:520 artwork ratio:
+percentage offsets put the bee on the stack and leave the phone tabs visible. The device corners
+use separate horizontal and vertical percentages to maintain round corners as the frames resize.
 
-The November 17 landing pass visually checked mobile, tablet and desktop captures in both
-appearances, with additional control/device-bound and horizontal-overflow checks at 320,
-390, 768, 1024 and 1440px. Native FAQ disclosures and the shared theme switch were exercised;
-all links, summaries and buttons retain at least 40px-tall targets.
+All seven captures use `Screenshot`’s theme pairs, intrinsic dimensions, WebP sources and PNG
+fallbacks. A shared inline `IntersectionObserver` assigns the image URLs only when the
+active theme's picture enters the viewport. The frame reserves its aspect ratio beforehand;
+with JavaScript off, the light capture remains available. Only Home requests high priority when
+visible. Bump the filename revision on both formats when
+replacing captures so browsers and the CDN do not retain older images. The tour and native FAQ
+disclosures work without hydration. Check the theme switch, control bounds and visible device
+count at narrow phone, tablet and desktop widths; clipping alone can conceal overflows.
 
 ## The app shell scroller — never put `overflow-*-auto` on `<main>`
 
@@ -85,32 +82,37 @@ Every app page is wrapped in
 
 Wide content (the library/import tables) already clips itself, so `<main>` doesn't need to.
 
-## basecoat's button variants are standalone classes, not modifiers
+## Web buttons: one hierarchy in SSR and islands
 
-The app enforces 40px minimum targets on `.btn` (including `.btn.btn-sm`) and `.input`.
-The compact button variant keeps its smaller typography and padding, not a smaller hit area.
-Search triggers, share-menu items, settings selects and the e-reader setup disclosure follow
-the same minimum and use the shared focus recipe. Do not enlarge checkbox/radio glyphs;
-their surrounding labels provide the targets.
+Use `src/index.css` with `.btn` plus one explicit role. Basecoat variants are standalone
+classes; `.btn` alone used to fill even ghost actions amber. Our compound styles own the
+foreground, surface, border and press feedback. Don't add competing utility colours, radii,
+shadows or transforms. Leave display to utilities so hidden controls stay hidden.
+
+- `.btn-primary`: Home’s **Update progress** honey pill with ink outline and hard shadow.
+  Use for the main action in a group (Save, Search, Upload), not every repeated row. It
+  presses down into its shadow. Marketing `.honey-link` and `.sky-link` share that silhouette.
+- `.btn-outline`: paper pill for secondary actions, repeated row actions and toggles.
+- `.btn-ghost`: quiet actions such as Share, Copy and Cancel. `aria-current`,
+  `aria-pressed="true"` or `.is-selected` (status dropdown) give a butter tint and amber
+  border. Filters, current pages and selected states should never look like CTAs.
+- `.btn-danger`: quiet red removal action; combine with `.btn-outline` for an outlined
+  warning. `.btn-destructive` is solid red for committing destructive actions.
+- `.icon-action` plus `inline-flex` or responsive display utilities: circular 40px target.
+  Supply an accessible name. Add `.btn-danger` for removal or `.icon-on-cover` over art.
+  Menu rows, input-like search, segmented controls, tabs and inline text links keep their
+  own layout. Use `.focus-ring` on custom controls; native buttons and summaries, `.btn`
+  and `.icon-action` have a shared focus outline. Forward focus from hidden peer inputs.
+
+`.btn-sm` reduces typography and padding, never the 40px minimum. Buttons can grow for
+wrapped text. Use native `disabled` on buttons; `aria-disabled` only styles an already
+inert placeholder (e.g. pagination). Reduced motion suppresses press movement.
 
 E-reader credential rows must let their `code` values shrink and wrap (`min-w-0`, `break-all`)
 while keeping Copy actions visible. A long public origin pushed those buttons beyond the phone
 viewport; the shell's intentional clipping hid this without document-level horizontal overflow.
 Check control bounds as well as `scrollWidth` when auditing narrow screens. Book-detail controls
 and their no-JS fallback keep matching 40px heights and shared focus rings.
-
-`.btn` _is_ the primary variant (`bg-primary text-primary-foreground`); `.btn-ghost` only declares
-a `:hover` state and `.btn-outline` overrides the background but not the text colour. The app
-writes `btn btn-ghost` in ~40 places, which rendered every one as a filled primary button, and
-`btn btn-outline` rendered as invisible text. `src/index.css` patches both via the
-higher-specificity `.btn.btn-ghost` / `.btn.btn-outline` selectors — keep using the compound form,
-don't "fix" call sites individually.
-
-The sidebar's `a[aria-current="page"]` rules use a `bg-primary/15 text-primary` tinted pill for the
-current page, not a solid fill — they used to be byte-identical to `.btn-primary`, so in the mobile
-drawer the active nav item and the "Buzz in" sign-in button rendered as two indistinguishable
-filled amber pills. **Solid `bg-primary` means "call to action"; tinted means "you are here."**
-Keep selected/current states tinted and leave the solid fill to real actions.
 
 ## Responsive audit coverage (October 2026)
 
@@ -220,7 +222,7 @@ zero percent is supported, but page zero is not. Exact page counts accompany rou
 ## Navigation and account disclosure
 
 The sidebar keeps six flat destinations: Home, My Books, Shelves, Discover, Activity,
-and Ebooks. Public profile, Reading Stats, Import books, Settings and Sign out live in
+and Ebooks. Reading stats is a plain text link in the signed-in sidebar footer. Public profile, Reading Stats, Import books, Settings and Sign out live in
 Navbar's native `details` account disclosure, visible on desktop and mobile. Native disclosure
 keeps account links reachable without hydration or JavaScript; links use ordinary Tab navigation,
 with Escape returning focus to the summary and outside click/focus dismissing the panel.
@@ -252,7 +254,16 @@ Select options explicitly serialize `selected` so SSR shows the actual status an
 Server and client share `pages/utils/trackedBookOrder.ts` for the initial reading-first order.
 Development `Layout` links `/src/index.css?direct` as a blocking stylesheet as well as the
 client entry's HMR CSS import: JS-only CSS arrival previously allowed an unstyled first paint
-and left no-JS previews unstyled. Production still uses the manifest/inline CSS path.
+and left no-JS previews unstyled. Production still inlines the shared CSS via the manifest.
+Vite emits separate hashed stylesheet entries for the marketing pages (`/` and `/app`), the iOS
+tour (`/app` only), and the login/signup forms (including error re-renders). `Layout` links
+only the entries selected by the route, after the shared CSS. In dev these are direct Vite
+stylesheet links; in production they use the immutable `/assets/` policy.
+The marketing pages and login/signup forms have no client islands, so they omit the shared
+hydration module. Their inline scripts still run, including the theme switch, which reads its
+browser-bar colors from Layout's `theme-color` meta tag. Login's separate typeahead module still
+loads and gets its theme tokens from `src/auth.css`. For the marketing pages, Early Hints advertise
+the page-specific stylesheets rather than hydration JavaScript.
 Inline JSX stylesheet strings must use `raw` for trusted, static CSS; HTML-escaped `>` in a
 child selector silently makes the selector invalid.
 The fixed sidebar is 208px wide from 768–1199px (including iPad mini landscape), with a
@@ -266,8 +277,13 @@ Reading-status filtering uses one native
 select alongside sorting at every viewport size, with book counts included in each option.
 The page title and Import books action share the header row, with supporting copy below.
 Public profiles use read-only cover tabs even for their owner. Home retains its stats link.
-Home uses one consistent section treatment: a heading and count, a short supporting line,
-and author-labelled covers with reserved text slots. Empty shelves use the shared `.empty`
+Home pairs the first current read with the stats panel; remaining current reads use the same
+author-labelled grid as the other shelves. Saved percentages use `ProgressMeter`. Each grid
+previews six books (one, two or three complete rows by available width); native `details`
+reveals the remainder in shelf order without JavaScript. Discover uses the same content-width
+breakpoints for genre tiles, with larger, separately wrapping author/cover links. My Books
+groups the controls on a butter toolbar and reserves 16% of its desktop table for the
+longest star-and-number option to clear the select chevron. Empty shelves use the shared `.empty`
 treatment with at most one contextual action. The header's Find a book action opens the search
 palette (with a normal `/search` fallback); the compact stats summary uses a semantic definition list.
 The optional PDS information link lives in the sidebar footer, outside primary navigation,
@@ -280,3 +296,29 @@ and lays the account links out horizontally beyond the viewport.
 
 The account panel uses a stronger layered shadow, with deeper dark-mode shadows and a faint
 light edge, to separate it from the similarly colored page background.
+
+Book detail uses the `.book-spread` container to stack the cover and edition information
+below 41rem. The cover floats directly on the page with a narrow page edge and layered
+shadow. The Activity link targets the persistent island mount. Description clamping is
+progressive: the full text renders without JS, and the disclosure rechecks overflow after
+load and resize so switching from a wide to a narrow column keeps the full text reachable.
+On fine pointers the hydrated activity panel replaces the gray number steppers with
+theme-colored chevrons. Native number inputs still handle bounds and keyboard stepping;
+touch and no-JS forms retain native controls.
+Only the editable activity form gets a card. Book sections and reviews use dividers, and
+reply threads indent once regardless of depth. Interactive rating stars clip a solid fill
+in equal half-star hit zones without a color fade, so the preview follows the pointer.
+The reader and shelf columns stack below 45rem and show six entries before a native
+disclosure. Shelf samples link to the shelf, with a separate curator profile link. Prefer
+three other covers; show the current book when it is the only one available.
+`ShelfSample` also shows up to four overlapping covers on a profile. The full shelf
+directory uses a wrapping grid of individual book links so every cover fits on mobile.
+
+## Reader profiles
+
+The identity header and read-only book collection lead the page. `.reader-overview`
+places reading stats alongside the books when the profile has 49rem available and
+below them otherwise. The collection has its own width breakpoint for cover columns.
+`BookList` uses native radio controls and a separate disclosure per status after
+eight books, so long queues don't bury shelves, reviews or connections. This limits
+the visible preview, not the number of books rendered on the server.

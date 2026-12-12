@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 520" fill="none" stroke="#382319" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="glint" fill="#ffc137" stroke-width="3" d="M0-20Q2-3 15 0Q2 3 0 20Q-2 3-15 0Q-2-3 0-20Z"/>
+  </defs>
+  <use href="#glint" x="85" y="185"/>
+  <use href="#glint" transform="translate(113 152) scale(.6)"/>
+  <use href="#glint" x="472" y="105"/>
+  <use href="#glint" transform="translate(506 146) scale(.65)"/>
+  <path d="M15 265q14 0 23 8m-8-43 19 18m10-38 5 21" stroke="#ef9b27" stroke-width="6"/>
+  <ellipse cx="273" cy="480" rx="253" ry="17" stroke="none" fill="#754825" opacity=".14"/>
+  <path d="M224 440H45c-30 0-30 41 0 41h179q-9-20 0-41Z" fill="#71b4a7"/>
+  <path d="M222 447H66q-8 12 0 27h156q-5-14 0-27Z" fill="#fff5da"/>
+  <path d="M191 459H90m13 7h48" stroke="#e4b979" stroke-width="2"/>
+  <path d="M161 457h20v35l-10-8-10 8Z" fill="#fd8464"/>
+  <path d="M45 394h190c32 0 32 46 0 46H45q13-23 0-46Z" fill="#fa8769"/>
+  <path d="M48 401h164q9 16 0 32H48q8-16 0-32Z" fill="#fff5da"/>
+  <path d="M67 414h68m-53 9h110" stroke="#e4b979" stroke-width="2"/>
+  <path d="M215 357H32c-25 0-25 37 0 37h183q-9-19 0-37Z" fill="#ffca3c"/>
+  <path d="M213 364H56q-7 11 0 23h157q-5-11 0-23Z" fill="#fff5da"/>
+  <path d="M138 376h57" stroke="#e4b979" stroke-width="2"/>
+</svg>

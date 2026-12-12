@@ -1,17 +1,36 @@
 import { join } from "path";
 import { env } from "../env";
 
-export type BundleAssetUrls = { css: string[]; js: string[]; inlineCss?: string };
+const PAGE_STYLES = ["marketing-shared", "app-tour", "auth"] as const;
+export type PageStyle = (typeof PAGE_STYLES)[number];
+export const MARKETING_PAGE_STYLES = {
+  "/": ["marketing-shared"],
+  "/app": ["marketing-shared", "app-tour"],
+} as const satisfies Record<string, readonly PageStyle[]>;
+export type BundleAssetUrls = {
+  css: string[];
+  js: string[];
+  inlineCss?: string;
+  pageCss?: Partial<Record<PageStyle, string>>;
+};
 
-/** Only shared, same-origin build assets belong in URI-keyed Early Hints. */
-export function getAssetPreloadLinks(assets: BundleAssetUrls): string {
+/** Only public, same-origin build assets belong in URI-keyed Early Hints. */
+export function getAssetPreloadLinks(
+  assets: BundleAssetUrls,
+  marketingStyles?: readonly PageStyle[],
+): string {
   const safeAsset = (href: string) =>
     /^\/assets\/[a-zA-Z0-9_./-]+$/.test(href) && !href.split("/").includes("..");
+  const styles = assets.inlineCss ? [] : [...assets.css];
+  for (const name of marketingStyles ?? []) {
+    const href = assets.pageCss?.[name];
+    if (href) styles.push(href);
+  }
   const links = [
-    ...assets.js.filter(safeAsset).map((href) => `<${href}>; rel=preload; as=script; crossorigin`),
-    ...(assets.inlineCss ? [] : assets.css.filter(safeAsset)).map(
-      (href) => `<${href}>; rel=preload; as=style`,
+    ...(marketingStyles ? [] : assets.js.filter(safeAsset)).map(
+      (href) => `<${href}>; rel=preload; as=script; crossorigin`,
     ),
+    ...styles.filter(safeAsset).map((href) => `<${href}>; rel=preload; as=style`),
   ];
   return [...new Set(links)].join(", ");
 }
@@ -103,6 +122,7 @@ export function getAssetUrlsFromManifest(manifest: ViteManifest | null): BundleA
       return {
         css: [], // CSS is injected by Vite HMR, not as separate link tag
         js: ["/src/client/index.tsx"], // Vite serves this directly
+        pageCss: Object.fromEntries(PAGE_STYLES.map((name) => [name, `/src/${name}.css?direct`])),
       };
     }
 
@@ -129,7 +149,12 @@ export function getAssetUrlsFromManifest(manifest: ViteManifest | null): BundleA
     css.push(...clientEntry.css.map((cssFile) => `/${cssFile}`));
   }
 
-  return { css, js };
+  const pageCss: NonNullable<BundleAssetUrls["pageCss"]> = {};
+  for (const name of PAGE_STYLES) {
+    const entry = manifest[`src/${name}.css`];
+    if (entry?.file) pageCss[name] = `/${entry.file}`;
+  }
+  return { css, js, pageCss };
 }
 
 /** Cached inlined CSS content (production only). Keyed by the css file paths. */

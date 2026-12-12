@@ -259,6 +259,28 @@ describe("profile cache", () => {
     await Bun.sleep(1);
   });
 
+  it("can return cached decorations without waiting for a cold profile", async () => {
+    const refresh = deferred<{ ok: true; data: { profiles: ProfileViewDetailed[] } }>();
+    const get = mock(() => refresh.promise);
+    const ctx = context(get);
+    const cached = profile("did:plc:cached");
+    const cold = profile("did:plc:cold");
+    await seed(ctx, cached);
+    try {
+      expect(
+        await withTimeout(
+          getProfiles({ ctx, dids: [cached.did, cold.did], waitForRefresh: false }),
+          100,
+          "decorative read",
+        ),
+      ).toEqual([cached]);
+    } finally {
+      refresh.resolve({ ok: true, data: { profiles: [cold] } });
+    }
+    expect(await getProfile({ ctx, did: cold.did })).toEqual(cold);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
   it("retains successful batch results when a different batch fails", async () => {
     const dids = Array.from({ length: 26 }, (_, i) => `did:plc:batch${i}`);
     const get = mock(async (_name: string, opts?: Record<string, unknown>) => {

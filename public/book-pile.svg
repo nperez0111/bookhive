@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 260" fill="none" stroke="#3b2519" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="spark" fill="#ffca3c" stroke-width="3" d="M0-15Q2-2 12 0Q2 2 0 15Q-2 2-12 0Q-2-2 0-15Z"/>
+  </defs>
+  <g transform="translate(36 0) scale(.76 1)">
+  <ellipse cx="149" cy="239" rx="137" ry="10" fill="#754825" opacity=".16" stroke="none"/>
+  <path d="M261 207H55c-24 0-24 33 0 33h206q-8-16 0-33Z" fill="#72b4a9"/>
+  <path d="M258 214H73q-5 9 0 19h185" fill="#fff5da" stroke-width="3"/>
+  <path d="M94 223h73m21 0h44" stroke="#e4b979" stroke-width="2"/>
+  <path d="M29 170h207c28 0 28 37 0 37H29q9-18 0-37Z" fill="#fb886b"/>
+  <path d="M32 177h183q6 11 0 23H32" fill="#fff5da" stroke-width="3"/>
+  <path d="M46 187h68m28 5h60" stroke="#e4b979" stroke-width="2"/>
+  <path d="M65 186h17v34l-8-7-9 7Z" fill="#72b4a9" stroke-width="3"/>
+  <path d="M248 141H66c-22 0-22 29 0 29h182q-7-15 0-29Z" fill="#ffca3c"/>
+  <path d="M246 147H86q-5 8 0 17h160" fill="#fff5da" stroke-width="3"/>
+  </g>
+  <use href="#spark" x="40" y="97"/>
+  <use href="#spark" transform="translate(48 64) scale(.55)"/>
+  <use href="#spark" x="264" y="95"/>
+  <path d="M224 53C197 35 218 19 226 33C242 19 250 42 224 53Z" fill="#fb886b" stroke-width="3.5"/>
+  <g transform="translate(150 63)">
+    <path d="M-36 37C-113 40-96-25-41 10M36 37C113 40 96-25 41 10" fill="#d5efeb"/>
+    <ellipse cy="50" rx="42" ry="29" fill="#ffca3c"/>
+    <path d="M-22 75q-10 10-8 39M20 75q5 21 24 28" stroke-width="6"/>
+    <path d="M-30 114l-8 5m82-16 8-2" stroke-width="12"/>
+    <g transform="rotate(-7)">
+      <path d="M-15-33q-2-18-20-20m50 20q4-18 21-19"/>
+      <circle cx="-35" cy="-53" r="3" fill="#3b2519"/>
+      <circle cx="36" cy="-52" r="3" fill="#3b2519"/>
+      <ellipse rx="47" ry="41" fill="#ffca3c"/>
+      <path d="M-33 7h7m52 0h7" stroke="#f19162" stroke-width="8"/>
+      <path d="M-26-3q6-11 13 0m26 0q7-11 13 0" stroke-width="5.5"/>
+      <path d="M-6 5Q0 13 6 5" stroke-width="3.5"/>
+    </g>
+    <path d="M-50 19Q-24 15 0 32Q24 15 50 19L45 54H-45Z" fill="#fff7de" stroke-width="4"/>
+    <path fill="#70aaa1" d="M-57 26Q-27 25 0 40Q27 25 57 26L49 65Q25 65 0 76Q-25 65-49 65ZM0 40V75"/>
+    <path d="M-53 44l8 3m98-3-8 3" stroke-width="14"/>
+  </g>
+</svg>

@@ -83,7 +83,7 @@ Worker threads (bundled to .output/server/workers/):
 - CSV imports match the local catalogue before searching externally and count only confirmed saves as uploads, preserving exact matching and bounded row groups; the five-minute total deadline still applies. See `docs/notes/routes.md`.
 - **Every PDS-write pair is one core plus two adapters** (a JSON handler and a no-JS form handler) — `updateBookRecord`, `upsertBuzz`, `followUser`/`unfollowUser`. The latter two return discriminated results; `updateBookRecord` throws `BookWriteError` for invalid inputs, caught by both adapters. The no-JS adapter is reliably the one that drifts, because nobody exercises it. The same core+adapter shape governs the `book_lock`, the upsert `ON CONFLICT` sets (`userBookUpsertSet`/`buzzUpsertSet`), and every paginated listing (each ends its `ORDER BY` on a unique id). See `docs/notes/domain-rules-and-write-paths.md`.
 - **Presentation primitives are asserted once too** — `icons.tsx`, `ProgressMeter.tsx`, `TimeAgo.tsx`, `FilterableDirectory.tsx`, `ShareMenu.tsx`, `ThemeToggle.tsx`, `Pagination.tsx` in `src/pages/components/` are the only correct source for their thing. Islands mount through `client/islands.ts`, which owns the malformed-data guard so one bad island's data can't skip every island registered after it.
-- **The app shell (`<main>` in `src/routes/main.tsx`) must never get `overflow-*-auto`**, and basecoat's `.btn-ghost`/`.btn-outline` are patched, not native — see `docs/notes/styling.md`.
+- **The app shell (`<main>` in `src/routes/main.tsx`) must never get `overflow-*-auto`**, and web actions use `.btn` plus an explicit role or `.icon-action` — see `docs/notes/styling.md`.
 
 ## Entry Points
 
@@ -101,7 +101,7 @@ Worker threads (bundled to .output/server/workers/):
 
 **Middleware order** in `createApp`: `timing` → `prettyJSON` (dev) → context → wide-event logging → error capture → response admission → asset URLs (Vite manifest) → `/images/*` + `/og/*` CORP override → `secureHeaders` → `compress` → `jsxRenderer` → OpenTelemetry → default `Cache-Control: private, no-store` → Prometheus `registerMetrics` → `etag` → anon page cache (prod).
 
-The asset-URL middleware also advertises shared production assets to Cloudflare Early Hints on
+The asset-URL middleware also advertises production assets to Cloudflare Early Hints on
 anonymous public HTML; it skips CSS already inlined by Layout. See `docs/notes/data-and-caching.md`.
 
 Response admission bounds aggregate GET/HEAD preparation per worker, caps expensive route groups
@@ -111,7 +111,7 @@ route groups, oldest ages, aggregate image request-shape flags and application p
 Exemptions, limits and diagnostic caveats: `docs/notes/memory-and-runtime.md`.
 
 - **`etag()` never sees a large or streamed body** — `/library/books/*`, `/opds/books/*` and `/import` are excluded by prefix in `src/app.ts` (`ETAG_EXCLUDED_PREFIXES`). Those routes must answer `If-None-Match`/`Range` themselves; `streamPersonalBook` (`src/data/personalLibrary.ts`) owns that for all three callers. Details: `docs/notes/e-reader-and-sync.md`.
-- **Anonymous page cache** (`src/middleware/anon-page-cache.ts`, prod-only) serves signed-out GETs on `/books/*`, `/explore*`, `/authors/*` from KV. Key-encoding and size-limit gotchas: `docs/notes/data-and-caching.md`.
+- **Anonymous page cache** (`src/middleware/anon-page-cache.ts`, prod-only) serves signed-out GETs on `/`, `/books/*`, `/explore*`, `/authors/*` from KV. Marketing redirect, key-encoding and size-limit gotchas: `docs/notes/data-and-caching.md`.
 - **Caching policy** is one rule, in `src/core/cacheHeaders.ts`: signed in → `private, no-store` on every path; signed out → cache aggressively so Cloudflare absorbs scraper load. Applied by `cacheControl()` (`src/routes/lib.ts`), the anon page cache, and `server/plugins/cache-headers.ts` (authoritative — runs on the final Response, also sets `Vary: Cookie`). Route-rule and `Vary` gotchas: `docs/notes/data-and-caching.md`.
 
 | Prefix                                                                          | Router                           | Notes                                      |
@@ -144,64 +144,68 @@ List ingestion/backfill/re-sync share `bookListUpsertSet`, including ranked
 
 Each file exports a Hono JSX component rendered server-side.
 
-| File                  | Renders                                                                         |
-| --------------------- | ------------------------------------------------------------------------------- |
-| `layout.tsx`          | HTML shell — meta tags, assets, `<head>`/`<body>`                               |
-| `navbar.tsx`          | Top nav bar with account disclosure on desktop/mobile, search mount point       |
-| `simple-navbar.tsx`   | Simplified nav bar variant                                                      |
-| `sidebar.tsx`         | Flat navigation: Home, My Books, Shelves, Discover, Activity, Ebooks            |
-| `home.tsx`            | Reading overview: reading, want-to-read, newest finished books                  |
-| `myBooks.tsx`         | Wide tracked-book management workspace with search, filters, views and import   |
-| `marketing.tsx`       | Marketing landing (signed-out only; `/` redirects)                              |
-| `searchResults.tsx`   | Search results                                                                  |
-| `bookInfo.tsx`        | Book detail                                                                     |
-| `profile.tsx`         | User profile + shelves                                                          |
-| `shelves.tsx`         | Book shelves view; inline-JS Save/Cancel ordering for ranked shelves            |
-| `comments.tsx`        | Comments/reviews                                                                |
-| `feed.tsx`            | Activity feed                                                                   |
-| `readingStats.tsx`    | Reading stats by year                                                           |
-| `settings.tsx`        | Account settings                                                                |
-| `explore.tsx`         | Explore hub                                                                     |
-| `genres.tsx`          | Genre directory                                                                 |
-| `genreBooks.tsx`      | Books by genre (paginated, sortable)                                            |
-| `genreEmoji.ts`       | Re-exports shared web/native genre emoji mapping from `core/genreEmoji.ts`      |
-| `authorBooks.tsx`     | Books by author (paginated)                                                     |
-| `authorDirectory.tsx` | Author directory                                                                |
-| `import.tsx`          | CSV import page                                                                 |
-| `library.tsx`         | Personal library                                                                |
-| `login.tsx`           | Login form                                                                      |
-| `signup.tsx`          | Sign up form                                                                    |
-| `app.tsx`             | Editorial iPhone/iPad landing; genuine theme-matched captures and shared tokens |
-| `privacy-policy.tsx`  | Privacy policy                                                                  |
-| `terms.tsx`           | Terms of service (`/legal`)                                                     |
-| `pds.tsx`             | PDS info page                                                                   |
-| `error.tsx`           | Error page                                                                      |
+| File                  | Renders                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `layout.tsx`          | HTML shell — meta tags, assets, `<head>`/`<body>`                                     |
+| `navbar.tsx`          | Top nav bar with account disclosure on desktop/mobile, search mount point             |
+| `simple-navbar.tsx`   | Simplified nav bar variant                                                            |
+| `sidebar.tsx`         | Navigation with a signed-in Reading stats text link in the footer                     |
+| `home.tsx`            | Current read, stats, expandable shelf previews and starter shelves for empty accounts |
+| `myBooks.tsx`         | Wide tracked-book management workspace with search, filters, views and import         |
+| `marketing.tsx`       | Illustrated marketing landing (signed-out only; `/` redirects signed-in visitors)     |
+| `searchResults.tsx`   | Search results                                                                        |
+| `bookInfo.tsx`        | Cover-led book spread, activity form, readers, curated shelf previews and reviews     |
+| `profile.tsx`         | Reader profile with expandable book grids, stats and up to six shelf previews         |
+| `shelves.tsx`         | Book shelves view; inline-JS Save/Cancel ordering for ranked shelves                  |
+| `comments.tsx`        | Flat review list with collapsible reply threads                                       |
+| `feed.tsx`            | Activity feed with reader cards and segmented filters                                 |
+| `readingStats.tsx`    | Reading stats by year                                                                 |
+| `settings.tsx`        | Account settings                                                                      |
+| `explore.tsx`         | Discover hub with genre tiles and cover-led author cards                              |
+| `genres.tsx`          | Genre directory                                                                       |
+| `genreBooks.tsx`      | Books by genre (paginated, sortable)                                                  |
+| `genreEmoji.ts`       | Re-exports shared web/native genre emoji mapping from `core/genreEmoji.ts`            |
+| `authorBooks.tsx`     | Books by author (paginated)                                                           |
+| `authorDirectory.tsx` | Author directory                                                                      |
+| `import.tsx`          | CSV import page                                                                       |
+| `library.tsx`         | Personal library                                                                      |
+| `login.tsx`           | Login form                                                                            |
+| `signup.tsx`          | Sign up form                                                                          |
+| `app.tsx`             | Illustrated iPhone/iPad tour; seven theme-paired captures and native FAQ disclosures  |
+| `privacy-policy.tsx`  | Privacy policy                                                                        |
+| `terms.tsx`           | Terms of service (`/legal`)                                                           |
+| `pds.tsx`             | PDS info page                                                                         |
+| `error.tsx`           | Error page                                                                            |
 
 Page utilities: `src/pages/utils/script.ts` (inline JS helper), `src/pages/utils/viewTransitions.ts` (snapshot name deduplication; see `docs/notes/styling.md`), `src/pages/utils/actorLinkId.ts` (readable usable-handle URLs, DID fallback for invalid/unavailable handles). URL building lives in `src/lib/buildUrl.ts`.
 
-**`Layout` always needs `url={c.req.url}`** passed explicitly. It falls back to `useRequestContext()`, which throws for the ~14 routes rendered via `c.html(<Layout …>)` instead of `c.render(…)`, silently defaulting `url` to `https://bookhive.buzz` — which broke `<link rel="canonical">`/`og:url` on `/privacy-policy` and `/legal` in production.
+**Pass `Layout` an explicit URL** on routes using `c.html(<Layout …>)`. Use `c.req.url` except on the cached landing page, which uses the configured canonical root. These routes have no renderer context, so omitting the URL silently defaults it to `https://bookhive.buzz` — which broke `<link rel="canonical">`/`og:url` on `/privacy-policy` and `/legal` in production.
+
+The illustrations in `public/` are vector: `reading-hive.svg` is the eager, high-priority landing hero; `book.svg` is the wordmark icon; `storytime.svg` illustrates Home and My Books; `book-signing.svg` illustrates login and signup; `tablet-reader.svg` illustrates the iPad section of `/app`; `bookbee.svg`, `shelf-stack.svg` and `discover.svg` are shared brand and shelf art. Allo is the web display and body face; see `docs/notes/styling.md`.
+
+The marketing mood picker uses `bookplates.svg` fragment IDs for the nine classic covers and `shelf-reader.svg` for the bee sitting on the ledge. `daisies.svg` frames the pocket card’s theme-paired screenshots. The `/app` hero seats the same reader on `pocket-shelf.svg` beside the iPhone Home capture. `book-pile.svg` illustrates its closing download section.
 
 ### Raster images in `public/`
 
 Page images are `<picture>` with a WebP `<source>` and the original as the `<img>` fallback. Regenerate with `cwebp -preset picture -q 78..82 -m 6 [-resize <w> 0] in -o out.webp` (always `-preset picture` — the default preset gave 419 KB where `picture` gave 164 KB on the same input/quality; skip `-z 9` lossless on JPEG sources, it comes out larger). Size the WebP to ~2x the CSS slot.
 
-| Asset                                  | Serves                                                                                           |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `hive-{768,1280}.webp` + `hive.jpg`    | Marketing hero. The LCP element — `fetchpriority="high"`, intrinsic `width`/`height`, never lazy |
-| `screenshots/app/*.webp` + `.png`      | `/app` genuine phone/iPad captures; provenance in `public/screenshots/app/README.md`             |
-| `full_logo-384.webp` + `full_logo.jpg` | Login/signup logo (rendered at 192px)                                                            |
+| Asset                             | Serves                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| `screenshots/app/*.webp` + `.png` | `/` and `/app` genuine phone/iPad captures; provenance in `public/screenshots/app/README.md` |
 
-**Do not convert these to WebP**: `full_logo.jpg` is also the default `og:image`/OAuth `logo_uri` (third parties may not decode WebP); `og-fallback.png` is an OG/Twitter card image (unreliable crawler WebP support); `android-chrome-{192,512}.png` is referenced by `site.webmanifest` with an explicit PNG type; `apple-touch-icon.png`/`favicon*` are fixed-format platform requirements. Legacy images directly under `public/screenshots/` are retained as-is; `/app` now uses the genuine captures in its `app/` subdirectory instead.
+**Do not convert these to WebP**: `full_logo.jpg` is the default `og:image`/OAuth `logo_uri` (third parties may not decode WebP); `og-fallback.png` is an OG/Twitter card image (unreliable crawler WebP support); `android-chrome-{192,512}.png` is referenced by `site.webmanifest` with an explicit PNG type; `apple-touch-icon.png`/`favicon*` are fixed-format platform requirements.
 
 ### Shared Page Components (`src/pages/components/`)
 
 | File                      | What                                                                      |
 | ------------------------- | ------------------------------------------------------------------------- |
-| `book.tsx`                | Book card component                                                       |
+| `Screenshot.tsx`          | Theme-paired native captures shared by marketing and app landing pages    |
+| `ShelfSample.tsx`         | Overlapping recent covers on profiles and book details                    |
+| `book.tsx`                | Profile BookList with radio filters and expandable eight-book previews    |
 | `TrackedBooks.tsx`        | My Books mount, props and SSR LibraryTable with navigable no-JS books     |
 | `BookCard.tsx`            | Composable book card (`dense` takes `showAuthor` for search/genre grids)  |
 | `icons.tsx`               | The one icon set — `Icon`/`SolidIcon` wrappers plus the named glyphs      |
-| `ThemeToggle.tsx`         | The one dark-mode toggle + its script (owns the `theme-color` value)      |
+| `ThemeToggle.tsx`         | The one dark-mode toggle + its script (updates Layout's `theme-color`)    |
 | `Pagination.tsx`          | The one offset pager (`/search`, genre, author). Uses `pageWindow`        |
 | `ProgressMeter.tsx`       | The one filled-track meter (reading progress, storage, genre chart)       |
 | `TimeAgo.tsx`             | The one relative timestamp — strict wording, `<time datetime title>`      |
@@ -409,22 +413,23 @@ Tracing: app → OpenObserve directly (`server/plugins/otel-sdk.ts`). Two spans 
 
 - **Tailwind CSS v4** with `@tailwindcss/forms` and `tailwindcss-animated`
 - Config: `tailwind.config.js` — `darkMode: "class"`; theming lives in `:root`/`.dark` CSS vars in `src/index.css`
-- Entry: `src/index.css`
+- Shared entry: `src/index.css`. Standalone pages link their own hashed entries: `src/marketing-shared.css` for `/` and `/app`, `src/app-tour.css` for `/app`, and `src/auth.css` for login/signup forms.
 
 **App-defined classes in `src/index.css`** (basecoat does not provide these):
 
-| Class                                            | What                                                                                                                         |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `.card-title`                                    | Section heading inside (or outside) a `.card`. Deliberately unscoped                                                         |
-| `.empty` / `.empty-title` / `.empty-description` | The one empty-state treatment — prefer it over another hand-rolled `py-12 text-center` block                                 |
-| `.focus-ring`                                    | The one focus recipe (`focus-visible` outline on `--ring`). Use instead of `focus:outline-none` plus a hardcoded ring colour |
-| `.book-cover-frame`                              | Tinted placeholder on a cover box so lazy-loaded grids don't flash empty                                                     |
-| `.book-cover` + `.is-loaded`                     | Cover fade-in, decode-triggered — `docs/notes/styling.md`                                                                    |
-| `.sidebar`, `.tab-label`                         | Pre-existing component classes                                                                                               |
+| Class                                            | What                                                                                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `.btn` + role / `.icon-action`                   | Honey primary, outline secondary, ghost, danger/destructive and circular icons. SSR and islands share styles; see `docs/notes/styling.md` |
+| `.card-title`                                    | Section heading inside (or outside) a `.card`. Deliberately unscoped                                                                      |
+| `.empty` / `.empty-title` / `.empty-description` | The one empty-state treatment — prefer it over another hand-rolled `py-12 text-center` block                                              |
+| `.focus-ring`                                    | The one focus recipe (`focus-visible` outline on `--ring`). Use instead of `focus:outline-none` plus a hardcoded ring colour              |
+| `.book-cover-frame`                              | Tinted placeholder on a cover box so lazy-loaded grids don't flash empty                                                                  |
+| `.book-cover` + `.is-loaded`                     | Cover fade-in, decode-triggered — `docs/notes/styling.md`                                                                                 |
+| `.sidebar`, `.tab-label`                         | Pre-existing component classes                                                                                                            |
 
 Form controls get a low-alpha white overlay in dark mode rather than `var(--input)` (a saturated amber here). Tap targets are `min-h-10`/`min-w-10` (not the `min-h-[40px]` bracket form).
 
-**Two gotchas worth reading before you touch either**: `<main>`'s overflow/padding rules, and basecoat's `.btn-ghost`/`.btn-outline` being patched rather than native — both in `docs/notes/styling.md`.
+**Two gotchas worth reading before you touch either**: `<main>`'s overflow/padding rules, and the shared button hierarchy overriding standalone basecoat variants — both in `docs/notes/styling.md`.
 
 ## Build & Dev
 

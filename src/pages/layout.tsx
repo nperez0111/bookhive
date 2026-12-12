@@ -7,9 +7,10 @@ import { useRequestContext } from "hono/jsx-renderer";
 
 import { BOOKHIVE_DID } from "../constants";
 import { env } from "../env";
+import type { BundleAssetUrls, PageStyle } from "../lib/manifest";
 import { AtTags, type AtTagsProps } from "./components/AtTags";
 
-type BundleAssetUrls = { css: string[]; js: string[]; inlineCss?: string } | null;
+const lightThemeColor = "#fffaee";
 
 export const Layout: FC<
   PropsWithChildren<{
@@ -17,7 +18,9 @@ export const Layout: FC<
     image?: string;
     description?: string;
     /** Pass from jsxRenderer when available so Layout doesn't need RequestContext */
-    assetUrls?: BundleAssetUrls;
+    assetUrls?: BundleAssetUrls | null;
+    pageStyles?: readonly PageStyle[];
+    hydrate?: boolean;
     url?: string;
     ogType?: string;
     ogExtra?: any;
@@ -31,6 +34,8 @@ export const Layout: FC<
   image = "/full_logo.jpg",
   description = "Goodreads but better. Built on top of Blue Sky.",
   assetUrls: assetUrlsProp,
+  pageStyles = [],
+  hydrate = true,
   url: urlProp,
   ogType = "website",
   ogExtra,
@@ -94,7 +99,12 @@ export const Layout: FC<
           }
         </style>
         ${Script({ script: installViewTransitions, onDomContentLoaded: false })}
-        <meta name="theme-color" content="#f9eabc" />
+        <meta
+          name="theme-color"
+          content="${lightThemeColor}"
+          data-light="${lightThemeColor}"
+          data-dark="#271e19"
+        />
         <script>
           (function () {
             const stored = localStorage.getItem("theme");
@@ -102,7 +112,7 @@ export const Layout: FC<
             const dark = stored === "dark" || (!stored && prefersDark);
             document.documentElement.classList.toggle("dark", dark);
             const meta = document.querySelector('meta[name="theme-color"]');
-            if (meta) meta.setAttribute("content", dark ? "#271e19" : "#f9eabc");
+            if (meta) meta.content = meta.dataset[dark ? "dark" : "light"];
           })();
         </script>
         ${inlineCss
@@ -111,27 +121,21 @@ export const Layout: FC<
             </style>`
           : cssUrls.map((href) => html`<link rel="stylesheet" href="${href}" />`)}
         ${isDevVite ? html`<link rel="stylesheet" href="/src/index.css?direct" />` : ""}
-        <style>
-          ${raw(`/* Actor Typeahead - uses theme tokens so it follows light/dark toggle */
-          actor-typeahead {
-            --color-background: var(--card);
-            --color-border: var(--border);
-            --color-shadow: #000000;
-            --color-hover: var(--muted);
-            --color-avatar-fallback: var(--muted);
-            --radius: 8px;
-            --padding-menu: 4px;
-          }`)}
-        </style>
-        ${!isDevVite && jsUrls.map((src) => html`<link rel="modulepreload" href="${src}" />`)}
-        ${jsUrls.map((src) => html`<script type="module" src="${src}"></script>`)}
+        ${pageStyles.map((name) => {
+          const href = assetUrls?.pageCss?.[name];
+          return href ? html`<link rel="stylesheet" href="${href}" />` : "";
+        })}
+        ${hydrate &&
+        !isDevVite &&
+        jsUrls.map((src) => html`<link rel="modulepreload" href="${src}" />`)}
+        ${hydrate && jsUrls.map((src) => html`<script type="module" src="${src}"></script>`)}
         <meta property="og:url" content="${metaUrl}" />
         <meta property="og:type" content="${ogType}" />
         <meta property="og:title" content="${title}" />
         <meta property="og:site_name" content="BookHive" />
         <meta property="og:description" content="${description}" />
         <meta property="og:image" content="${absoluteImage}" />
-        <meta property="og:logo" content="${new URL("/icon.svg", pageUrl).toString()}" />
+        <meta property="og:logo" content="${new URL("/book.svg", pageUrl).toString()}" />
         ${ogExtra}
         <meta name="at:me" content="${`at://${BOOKHIVE_DID}`}" />
         ${AtTags(atTags ?? {})}

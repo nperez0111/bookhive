@@ -89,11 +89,11 @@ export const ShelfTabs: FC<{
 
         {shelves.map((shelf) =>
           renamingId === shelf.id ? (
-            <div key={shelf.id} class="flex min-h-10 items-center gap-1 px-2">
+            <div key={shelf.id} class="flex min-h-10 flex-wrap items-center gap-1 px-2">
               <input
                 ref={renameInputRef}
                 type="text"
-                class="h-8 rounded-md border border-border bg-background px-2 text-sm focus:border-primary focus:outline-none"
+                class="min-h-10 min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm focus:border-primary focus:outline-none"
                 value={renameValue}
                 maxLength={100}
                 disabled={busy}
@@ -111,7 +111,7 @@ export const ShelfTabs: FC<{
               />
               <button
                 type="button"
-                class="btn btn-ghost btn-sm"
+                class="btn btn-primary btn-sm"
                 disabled={busy}
                 onClick={() => void submitRename(shelf.id)}
               >
@@ -147,7 +147,7 @@ export const ShelfTabs: FC<{
                 id={`shelf-menu-${shelf.id}`}
                 label={`Shelf actions for ${shelf.name}`}
                 width="w-40"
-                triggerClass={`mr-1 -ml-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-opacity duration-150 hover:bg-muted group-hover:opacity-100 ${
+                triggerClass={`icon-action inline-flex group-hover:opacity-100 ${
                   activeShelfId === shelf.id ? "opacity-100" : "opacity-0"
                 }`}
                 trigger={
@@ -181,11 +181,11 @@ export const ShelfTabs: FC<{
         )}
 
         {creating ? (
-          <div class="flex min-h-10 items-center gap-1 px-2">
+          <div class="flex min-h-10 flex-wrap items-center gap-1 px-2">
             <input
               ref={createInputRef}
               type="text"
-              class="h-8 rounded-md border border-border bg-background px-2 text-sm focus:border-primary focus:outline-none"
+              class="min-h-10 min-w-0 max-w-full rounded-md border border-border bg-background px-2 text-sm focus:border-primary focus:outline-none"
               placeholder="Shelf name"
               value={createName}
               maxLength={100}
@@ -205,7 +205,7 @@ export const ShelfTabs: FC<{
             />
             <button
               type="button"
-              class="btn btn-ghost btn-sm"
+              class="btn btn-primary btn-sm"
               disabled={busy || !createName.trim()}
               onClick={() => void submitCreate()}
             >
@@ -224,11 +224,7 @@ export const ShelfTabs: FC<{
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            class="flex min-h-10 items-center gap-1 px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground active:scale-[0.96]"
-            onClick={() => setCreating(true)}
-          >
+          <button type="button" class="btn btn-ghost btn-sm" onClick={() => setCreating(true)}>
             <svg
               class="size-3.5"
               fill="none"

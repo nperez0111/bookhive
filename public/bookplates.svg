@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="#ffda79" stroke="#ffe2a1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <style>g{display:none}g:target{display:inline}</style>
+  <g id="garden">
+    <path d="M22 86V44a28 28 0 0 1 56 0v42z" fill="#274737"/>
+    <path d="M31 85V45a19 19 0 0 1 38 0v40M50 28v57M23 86h55" fill="none"/>
+    <path d="M12 82Q40 52 13 32M86 81Q66 41 93 23" fill="none" stroke="#bad98e"/>
+    <path fill="#f49684" stroke="none" d="M10 62q-12-19 8-7 12-17 11 5 17 10-2 12-10 18-14-2-22-3-3-8M78 40q-13-22 6-10 11-16 10 5 14 12-3 10-7 16-10 0-19 0-3-5"/>
+  </g>
+  <g id="house">
+    <circle cx="69" cy="33" r="24"/>
+    <path fill="#ffebba" d="M16 79V44l20-23 23 23h26v35z"/>
+    <path fill="#316454" d="M7 48l29-31h34l23 31H57L36 26 16 48zM29 79V57h14v22M61 58h12v11H61z"/>
+    <path d="M5 83q29-10 90 0M26 90h48" fill="none"/>
+  </g>
+  <g id="women">
+    <path fill="none" d="M25 92Q85 57 56 11M52 67L24 36M39 78L79 59"/>
+    <path d="M59 39Q27 40 33 11q8 11 16 6Q49-1 60 7q9 12 13 4 15 13-14 28M42 57Q7 60 10 33q27 2 32 24M60 69Q61 45 92 43 88 70 60 69M37 84Q49 68 78 87 49 98 37 84"/>
+  </g>
+  <g id="whale">
+    <path d="M51 71Q44 48 32 47 7 44 5 14 37 16 50 38 61 11 94 14 90 43 68 46 56 48 60 71"/>
+    <path d="M4 71q10-14 22 0t22 0 22 0 24 0M16 84q10-13 22 0t22 0 22 0" fill="none"/>
+  </g>
+  <g id="island">
+    <path d="M15 81Q47 52 85 81zM41 70Q63 43 45 30Q68 48 54 70"/>
+    <path d="M48 33Q17 2 7 47q23-19 41-14Q29 36 27 60q11-17 21-27 21 3 28 19 1-24-22-23 13-10 34-3Q68 6 49 26 31-4 16 17q19-3 32 16"/>
+    <path d="M5 88h38m12 0h36"/>
+  </g>
+  <g id="world">
+    <circle cx="50" cy="49" r="34" fill="none"/>
+    <ellipse cx="50" cy="49" rx="14" ry="34" fill="none"/>
+    <path d="M16 49h68M24 28q25 13 52 0M24 70q25-13 52 0M85 22Q99 69 60 86 31 98 9 66M50 88v7H33h35" fill="none"/>
+  </g>
+  <g id="rabbit">
+    <path d="M34 52Q10 1 30 5q12 4 13 44Q46 1 66 8q10 8-12 40 20 4 23 20L65 76l4 14H29q-17-20 5-38"/>
+    <circle cx="56" cy="61" r="4" fill="#372536" stroke="none"/>
+    <path d="M25 80l19 5 20-6v15l-19-6-20 7z" fill="#ce5944"/>
+  </g>
+  <g id="castle">
+    <path d="M15 85V47h17V30h12v20h13V21h13v37h14v27H60V72a9 9 0 0 0-18 0v13zM10 42l13-21 12 21zM50 18L63 2l13 16zM73 53l5-12 10 12z"/>
+  </g>
+  <g id="star">
+    <path d="M76 71A36 36 0 1 1 52 9Q22 51 76 71M70 18l4 15 14 5-14 3-4 16-4-16-16-3 16-5zM21 71l3 9 9 3-9 2-3 10-3-10-10-2 10-3z"/>
+  </g>
+</svg>
