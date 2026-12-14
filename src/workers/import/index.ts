@@ -36,7 +36,13 @@ self.onmessage = async (event: MessageEvent<ImportRequest | ImportSseAck>) => {
       });
 
     if (type === ImportType.goodreads) {
-      await processGoodreadsImport({ csvData, ctx, agent, onSSE });
+      await processGoodreadsImport({
+        csvData,
+        ctx,
+        agent,
+        onSSE,
+        preferGoodreads: event.data.preferGoodreads,
+      });
     } else if (type === ImportType.storygraph) {
       await processStorygraphImport({ csvData, ctx, agent, onSSE });
     } else if (type === ImportType.hardcover) {

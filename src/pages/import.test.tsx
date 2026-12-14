@@ -37,6 +37,7 @@ async function importControlHarness(
     dataset: Record<string, string> = {};
     textContent = "";
     value = "goodreads";
+    checked = false;
     files: File[] = [];
     clicks = 0;
     addEventListener(type: string, handler: (event: any) => unknown) {
@@ -58,6 +59,7 @@ async function importControlHarness(
     return elements.get(id)!;
   };
   const requests: { endpoint: string; file: File }[] = [];
+  const modes: FormDataEntryValue[] = [];
   const events: any[] = [];
   const app = new Hono();
   app.get("/", (c) => c.html(<LibraryImport />));
@@ -78,12 +80,27 @@ async function importControlHarness(
     { removeItem: () => {} },
     async (endpoint: string, options: { body: FormData }) => {
       requests.push({ endpoint, file: options.body.get("export") as File });
+      modes.push(...options.body.getAll("preferGoodreads"));
       return typeof responseBody === "function" ? responseBody() : new Response(responseBody);
     },
     Element,
   );
-  return { getElement, requests, events };
+  return { getElement, requests, events, modes };
 }
+
+test("Goodreads replacement is opt-in for one upload only", async () => {
+  for (const service of ["goodreads", "storygraph", "hardcover"]) {
+    const { getElement, modes } = await importControlHarness(service);
+    const input = getElement("import-file");
+    input.files = [new File(["Title,Author"], "export.csv")];
+    await input.dispatchEvent(new Event("change"));
+    expect(modes).toEqual([]);
+    getElement("prefer-goodreads").checked = true;
+    await input.dispatchEvent(new Event("change"));
+    await input.dispatchEvent(new Event("change"));
+    expect(modes).toEqual(service === "goodreads" ? ["true"] : []);
+  }
+});
 
 test("import control activates the picker once for Enter and Space and ignores other keys", async () => {
   const { getElement } = await importControlHarness();

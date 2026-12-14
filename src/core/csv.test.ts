@@ -9,6 +9,24 @@ import { HARDCOVER_CSV } from "../workers/import/__fixtures__/hardcover-csv";
 
 describe("CSV Parsers", () => {
   describe("Goodreads CSV Parser", () => {
+    it("keeps reviews separate from private notes when Goodreads changes columns", async () => {
+      const csv = `\uFEFFBook Id,Title,Author,Private Notes,New Column,My Review,Exclusive Shelf
+123,Example,Writer,secret,extra,"First line,
+second line",read
+124,Another,Writer,secret,extra,,to-read`;
+      const books = [];
+      const reader = new Blob([csv]).stream().pipeThrough(getGoodreadsCsvParser()).getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        books.push(value);
+      }
+      expect(books).toMatchObject([
+        { bookId: "123", myReview: "First line,\nsecond line", exclusiveShelf: "read" },
+        { bookId: "124", myReview: "", exclusiveShelf: "to-read" },
+      ]);
+    });
+
     it("should parse basic Goodreads CSV data correctly", async () => {
       // Note: Goodreads parser expects data starting from line 2 (skips header) and uses commas
       const csvData = `Book Id,Title,Author,Author l-f,Additional Authors,ISBN,ISBN13,My Rating,Average Rating,Publisher,Binding,Number of Pages,Year Published,Original Publication Year,Date Read,Date Added,Bookshelves,Bookshelves with positions,Exclusive Shelf,My Review,Spoiler,Private Notes,Read Count,Owned Copies

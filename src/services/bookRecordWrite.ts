@@ -40,6 +40,9 @@ export type BookRecordWriteResult =
 /** The PDS's error name when `swapRecord` does not match the current CID. */
 export const INVALID_SWAP = "InvalidSwap";
 
+/** Replaying a create under a new key after a lost response can duplicate it. */
+export class UnconfirmedBookBatch extends Error {}
+
 export async function writeBookRecord({
   agent,
   rkey,

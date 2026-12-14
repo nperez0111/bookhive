@@ -12,7 +12,12 @@ import { syncWritePublicationIsCurrent, type SyncWritePublication } from "../dat
 import { uploadImageBlob } from "./uploadImageBlob";
 import { BOOK_STATUS } from "../constants";
 import { nextReadingState, readingDatesProblem } from "../core/bookLifecycle";
-import { getBookRecord, INVALID_SWAP, writeBookRecord } from "./bookRecordWrite";
+import {
+  getBookRecord,
+  INVALID_SWAP,
+  UnconfirmedBookBatch,
+  writeBookRecord,
+} from "./bookRecordWrite";
 import { ensureBookCataloged, getCatalogedBookUri } from "./ensureBookCataloged";
 import { completeUserBookRecord, type FollowUpOutcome } from "./userBookFollowUp";
 import {
@@ -224,6 +229,7 @@ export async function updateBookRecord({
   hiveId,
   updates,
   skipAutoDate = false,
+  createOnly = false,
   syncPublication,
 }: {
   ctx: BookUtilContext;
@@ -231,6 +237,7 @@ export async function updateBookRecord({
   hiveId: HiveId;
   updates: Partial<BookRecord.Record> & { coverImage?: string };
   skipAutoDate?: boolean;
+  createOnly?: boolean;
   syncPublication?: SyncWritePublication;
 }): Promise<{
   book: BookRecord.Record;
@@ -239,6 +246,8 @@ export async function updateBookRecord({
 }> {
   const { coverImage, ...recordUpdates } = updates;
   const userBook = await getUserBook({ ctx, agent, hiveId });
+  if (createOnly && userBook)
+    throw new BookWriteError("This book is already in your library. Open it to edit it.");
   if (
     syncPublication &&
     (!userBook ||
@@ -383,6 +392,7 @@ export async function updateBookRecords({
   agent,
   updates,
   bookRecords = getUserRepoRecords({ ctx, agent }),
+  onConfirmed,
   overwrite = false,
   skipAutoDate = false,
 }: {
@@ -392,6 +402,7 @@ export async function updateBookRecords({
   bookRecords?: Promise<{
     books: Map<string, BookRecord.Record>;
   }>;
+  onConfirmed?: (hiveId: HiveId, uri: string, cid: string, record: BookRecord.Record) => void;
   overwrite?: boolean;
   skipAutoDate?: boolean;
 }): Promise<void> {
@@ -486,46 +497,59 @@ export async function updateBookRecords({
     }),
   );
 
-  const response = await agent.post("com.atproto.repo.applyWrites", {
-    input: {
-      repo: agent.did,
-      writes: updatesToApply.map(({ type, record, rkey }) => ({
-        $type: `com.atproto.repo.applyWrites#${type}`,
-        collection: ids.BuzzBookhiveBook,
-        rkey,
-        value: record,
-      })),
-    },
-  });
+  const response = await agent
+    .post("com.atproto.repo.applyWrites", {
+      input: {
+        repo: agent.did,
+        writes: updatesToApply.map(({ type, record, rkey }) => ({
+          $type: `com.atproto.repo.applyWrites#${type}`,
+          collection: ids.BuzzBookhiveBook,
+          rkey,
+          value: record,
+        })),
+      },
+    })
+    .catch((cause) => {
+      throw new UnconfirmedBookBatch("Could not confirm batch. Re-import to check saved books.", {
+        cause,
+      });
+    });
 
   type ApplyOutBulk = {
     results?: Array<{ $type: string; uri?: string; cid?: string }>;
   };
   const applyData2 = response.ok ? (response.data as ApplyOutBulk) : null;
-  if (!response.ok || !applyData2?.results || applyData2.results.length === 0) {
+  if (!response.ok) {
+    // SessionClient exposes the XRPC error, not the gateway status. Only a
+    // definite validation rejection permits retrying creates under new keys.
+    if (!["InvalidRequest", "InvalidRecord", "InvalidSwap"].includes(response.data.error)) {
+      throw new UnconfirmedBookBatch("Could not confirm batch. Re-import to check saved books.");
+    }
     throw new Error("Failed to record books");
   }
+  if (!applyData2?.results || applyData2.results.length !== updatesToApply.length) {
+    throw new UnconfirmedBookBatch("Incomplete batch response. Re-import to check saved books.");
+  }
 
-  await applyData2.results.reduce(
-    async (
-      acc: Promise<void>,
-      result: { $type: string; uri?: string; cid?: string },
-      index: number,
-    ) => {
-      await acc;
-      const update = updatesToApply[index]!;
-      if (
-        result.$type === "com.atproto.repo.applyWrites#updateResult" ||
-        result.$type === "com.atproto.repo.applyWrites#createResult"
-      ) {
-        await updateUserBook({
-          ctx,
-          userBook: { ...update.userBook, uri: result.uri!, cid: result.cid! },
-        });
-      }
-    },
-    Promise.resolve(),
-  );
+  // A later SQLite error must not send already-committed creates to fallback.
+  const confirmed = applyData2.results.map((result, index) => {
+    const update = updatesToApply[index];
+    if (
+      !update ||
+      !result?.uri ||
+      !result.cid ||
+      result.$type !== `com.atproto.repo.applyWrites#${update.type}Result`
+    ) {
+      throw new UnconfirmedBookBatch("Invalid batch response. Re-import to check saved books.");
+    }
+    return { ...update.userBook, uri: result.uri, cid: result.cid, record: update.record };
+  });
+  for (const row of confirmed) {
+    onConfirmed?.(row.hiveId, row.uri, row.cid, row.record);
+  }
+  for (const userBook of confirmed) {
+    await updateUserBook({ ctx, userBook });
+  }
 
   ctx.addWideEventContext({
     event: "wrote_books",

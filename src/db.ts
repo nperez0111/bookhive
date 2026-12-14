@@ -169,6 +169,24 @@ export function userBookUpsertSet(c: {
   return set;
 }
 
+/** Jetstream may arrive before or after a repair's local mirror patch. An
+ * unchanged PDS field is not an edit to a locally newer column. */
+export function ingestedUserBookUpsertSet(c: Parameters<typeof userBookUpsertSet>[0]) {
+  return {
+    ...userBookUpsertSet(c),
+    owned: sql<number>`CASE WHEN user_book.cid = excluded.cid THEN user_book.owned
+      WHEN NOT json_valid(user_book.record) OR user_book.record IS NULL THEN excluded.owned
+      WHEN json_extract(user_book.record, '$.owned') IS json_extract(excluded.record, '$.owned')
+      THEN user_book.owned ELSE excluded.owned END`,
+    bookProgress: sql<
+      string | null
+    >`CASE WHEN user_book.cid = excluded.cid THEN user_book.bookProgress
+      WHEN NOT json_valid(user_book.record) OR user_book.record IS NULL THEN excluded.bookProgress
+      WHEN json_extract(user_book.record, '$.bookProgress') IS json_extract(excluded.record, '$.bookProgress')
+      THEN user_book.bookProgress ELSE excluded.bookProgress END`,
+  };
+}
+
 /**
  * Every column a `buzz` upsert overwrites from `excluded`, i.e. everything
  * except `uri` (the conflict target).

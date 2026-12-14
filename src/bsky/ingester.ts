@@ -3,7 +3,7 @@ import {
   bookListItemUpsertSet,
   bookListUpsertSet,
   buzzUpsertSet,
-  userBookUpsertSet,
+  ingestedUserBookUpsertSet,
   type Database,
   type DatabaseSchema,
 } from "../db";
@@ -433,7 +433,7 @@ export function createIngester(
                 record: book,
               } satisfies UserBook),
             )
-            .onConflict((oc) => oc.column("uri").doUpdateSet(userBookUpsertSet))
+            .onConflict((oc) => oc.column("uri").doUpdateSet(ingestedUserBookUpsertSet))
             .execute();
 
           if (serviceAccountAgent) {

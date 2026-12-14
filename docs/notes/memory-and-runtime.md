@@ -261,7 +261,8 @@ accepted multipart file is still materialized in memory. CSV input remains cappe
 and transferred to its worker. Authentication precedes upload, and the stored OAuth session is
 read again immediately before worker startup to include concurrent token refreshes.
 Two-pass processing avoids retaining every parsed row, while
-the complete unmatched report, one unusually large row and the book-only PDS map can still
+the Goodreads title/author and edition conflict indexes, complete unmatched report, one
+unusually large row and the book-only PDS map (including confirmed creates) can still
 grow within the input/library size. Progress events await SSE acknowledgement, bounding the
 cross-thread backlog; disconnect/timeout stops the import worker. Admissions are not a hard
 cluster-wide RAM cap and do not cover raw XRPC ebook uploads' existing streaming path.

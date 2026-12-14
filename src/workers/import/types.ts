@@ -17,6 +17,7 @@ export type ImportRequest = {
   type: ImportType;
   storedSession: StoredSession;
   csvData: ArrayBuffer;
+  preferGoodreads?: boolean;
   dbPath: string;
   kvPath: string;
 };

@@ -41,7 +41,12 @@ type ImportEnv = AppEnv & {
 
 const formSchema = z.object({ export: z.instanceof(File) });
 
-async function handleImport(c: Context<ImportEnv>, exportFile: File, type: ImportRequest["type"]) {
+async function handleImport(
+  c: Context<ImportEnv>,
+  exportFile: File,
+  type: ImportRequest["type"],
+  preferGoodreads = false,
+) {
   // Multipart bytes are already bounded; enforce the file-only 50 MB limit
   // before making the transferable ArrayBuffer for the worker.
   if (exportFile.size > MAX_UPLOAD_BYTES) {
@@ -78,6 +83,7 @@ async function handleImport(c: Context<ImportEnv>, exportFile: File, type: Impor
       type,
       storedSession,
       csvData,
+      preferGoodreads,
       dbPath: env.DB_PATH,
       kvPath: env.KV_DB_PATH,
     };
@@ -139,8 +145,17 @@ const admitImport: MiddlewareHandler<ImportEnv> = async (c, next) => {
   }
 };
 
-importApp.post("/goodreads", admitImport, zValidator("form", formSchema), async (c) =>
-  handleImport(c, c.req.valid("form").export, ImportType.goodreads),
+importApp.post(
+  "/goodreads",
+  admitImport,
+  zValidator("form", formSchema.extend({ preferGoodreads: z.literal("true").optional() })),
+  async (c) =>
+    handleImport(
+      c,
+      c.req.valid("form").export,
+      ImportType.goodreads,
+      c.req.valid("form").preferGoodreads === "true",
+    ),
 );
 
 importApp.post("/storygraph", admitImport, zValidator("form", formSchema), async (c) =>

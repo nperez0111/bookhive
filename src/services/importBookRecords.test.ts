@@ -1,8 +1,7 @@
 import { expect, it } from "bun:test";
 import type { SessionClient } from "../auth/client";
 
-// Import suites permanently mock this module. Run the real pagination checks in
-// a child process so their mocks cannot accidentally turn these into no-ops.
+// Isolate pagination checks from the import suites' process-wide service mocks.
 if (process.env["BOOKHIVE_IMPORT_RECORDS_CHECK"] === "1") {
   const { getImportBookRecords } = await import("./importBookRecords");
   const calls: Array<Record<string, unknown>> = [];

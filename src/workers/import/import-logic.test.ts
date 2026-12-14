@@ -2,10 +2,11 @@ import { describe, it, expect, mock } from "bun:test";
 import { Database as DatabaseSync } from "bun:sqlite";
 import { Kysely, SqliteDialect } from "kysely";
 import { wrapBunSqliteForKysely } from "../../bun-sqlite-kysely";
-import { migrateToLatest, type DatabaseSchema } from "../../db";
+import { ingestedUserBookUpsertSet, migrateToLatest, type DatabaseSchema } from "../../db";
 import type { ImportContext } from "./types";
 import type { SessionClient } from "../../auth/client";
 import { HARDCOVER_CSV } from "./__fixtures__/hardcover-csv";
+import { FINISHED, WANTTOREAD } from "../../constants";
 
 // Mock getUserRepoRecords to avoid needing valid CAR data from a real PDS
 const mockGetUserRepoRecords = mock(async () => ({
@@ -13,23 +14,23 @@ const mockGetUserRepoRecords = mock(async () => ({
   buzzes: new Map(),
 }));
 
-const mockUpdateBookRecords = mock(async () => {});
-const mockUpdateBookRecord = mock(async (_input: { hiveId: string }) => ({
-  book: {},
-  userBook: {},
-}));
+const saved = ({ hiveId, updates }: { hiveId: string; updates?: object }) => ({
+  book: { ...updates, hiveId, createdAt: "2026-10-01T00:00:00.000Z", $type: "buzz.bookhive.book" },
+  userBook: { uri: `at://did:plc:test123/buzz.bookhive.book/${hiveId}`, cid: `created-${hiveId}` },
+});
+const saveBatch = async ({ updates, onConfirmed }: any) => {
+  for (const [hiveId, update] of updates) {
+    const { userBook, book } = saved({ hiveId, updates: update });
+    onConfirmed(hiveId, userBook.uri, userBook.cid, book);
+  }
+};
+const mockUpdateBookRecords = mock(saveBatch);
+const mockUpdateBookRecord = mock(async (input: Parameters<typeof saved>[0]) => saved(input));
 
 void mock.module("../../services/getBook", () => ({
   getUserRepoRecords: mockGetUserRepoRecords,
   updateBookRecords: mockUpdateBookRecords,
   updateBookRecord: mockUpdateBookRecord,
-  getUserBook: mock(async () => null),
-  updateUserBook: mock(async () => {}),
-  getBookRecord: mock(async () => null),
-}));
-
-void mock.module("../../services/importBookRecords", () => ({
-  getImportBookRecords: mockGetUserRepoRecords,
 }));
 
 // Stub `searchBooks` (real impl scrapes Goodreads) so matching relies only on
@@ -90,6 +91,7 @@ function createMockAgent(): SessionClient {
     did: "did:plc:test123",
     get: mock(async (name: string, opts?: any) => {
       calls.push({ method: "get", name, opts });
+      if (name === "com.atproto.repo.listRecords") return { ok: true, data: { records: [] } };
       if (name === "com.atproto.sync.getRepo") {
         // Return not-ok so getUserRepoRecords uses empty Uint8Array fallback
         return { ok: false, data: { error: "not-found", message: "test" } };
@@ -158,6 +160,623 @@ function createMockCtx(db: Kysely<DatabaseSchema>): ImportContext {
 // --- Tests ---
 
 describe("confirmed CSV saves", () => {
+  it("only replaces Goodreads fields by explicit request, without retrying a concurrent edit", async () => {
+    const { db, sqlite } = await createTestDb();
+    try {
+      const did = "did:plc:test123";
+      const header = "Book Id,Title,Author,Date Read,Exclusive Shelf,My Rating,My Review";
+      const records = [
+        "replace",
+        "clear",
+        "changed",
+        "invalid",
+        "duplicate",
+        "custom",
+        "badDate",
+        "beforeStart",
+      ].map((title, i) => {
+        const hiveId = `bk_${title}`;
+        seedHiveBook(sqlite, hiveId, title, "Author");
+        return {
+          uri: `at://${did}/buzz.bookhive.book/${title}`,
+          cid: "old",
+          value: {
+            $type: "buzz.bookhive.book",
+            hiveId,
+            title,
+            authors: "Author",
+            createdAt: "2026-10-12T00:00:00.000Z",
+            owned: true,
+            review: "Original",
+            stars: 7,
+            status: FINISHED,
+            finishedAt: "2025-01-01T00:00:00.000Z",
+            startedAt: "2024-12-01T00:00:00.000Z",
+            identifiers: { hiveId, goodreadsId: String(i + 1) },
+          },
+        };
+      });
+      const writes: any[] = [];
+      const agent = {
+        did,
+        get: async () => ({ ok: true, data: { records } }),
+        post: async (_: string, { input }: any) => {
+          writes.push(input);
+          if (input.rkey === "changed") return { ok: false, data: { error: "InvalidSwap" } };
+          const row = records.find((r) => r.value.title === input.rkey)!;
+          row.value = input.record;
+          row.cid = "saved";
+          return { ok: true, data: { uri: row.uri, cid: row.cid } };
+        },
+      } as unknown as SessionClient;
+      const csv = [
+        header,
+        "1,replace,Author,2025/03/15,read,4.5,New",
+        "2,clear,Author,,to-read,0,",
+        "3,changed,Author,,to-read,0,",
+        "4,invalid,Author,,to-read,2x,",
+        "5,duplicate,Author,,to-read,0,",
+        "5,duplicate,Author,,read,3,Other",
+        "6,custom,Author,,paused,0,",
+        "7,badDate,Author,2026/02/30,read,0,",
+        "8,beforeStart,Author,2024/01/01,read,5,New",
+      ].join("\n");
+      const run = async (preferGoodreads: boolean, text = csv) => {
+        const events: any[] = [];
+        await processGoodreadsImport({
+          ctx: createMockCtx(db),
+          agent,
+          preferGoodreads,
+          csvData: new TextEncoder().encode(text).buffer,
+          onSSE: (data) => {
+            events.push(JSON.parse(data));
+          },
+        });
+        return events.at(-1);
+      };
+      expect((await run(true, "Book Id,Title,Author\n1,replace,Author")).event).toBe(
+        "import-error",
+      );
+      await expect(run(true, csv + "\n1,replace,Author")).rejects.toThrow("Malformed Goodreads");
+      await run(false);
+      expect(writes).toHaveLength(0);
+      const result = await run(true);
+      expect(result.updatedFromGoodreads).toBe(2);
+      expect(writes.map((w) => w.rkey)).toEqual(["replace", "clear", "changed"]);
+      expect(writes[0]).toMatchObject({
+        swapRecord: "old",
+        record: {
+          review: "New",
+          stars: 9,
+          owned: true,
+          finishedAt: new Date("2025/03/15").toISOString(),
+        },
+      });
+      expect(writes[1].record.status).toBe(WANTTOREAD);
+      for (const field of ["review", "stars", "finishedAt"])
+        expect(writes[1].record).not.toHaveProperty(field);
+      expect(
+        sqlite.query("select stars,review,finishedAt from user_book where hiveId='bk_clear'").get(),
+      ).toEqual({ stars: null, review: null, finishedAt: null });
+      expect((await run(true)).updatedFromGoodreads).toBe(0);
+      expect(writes.slice(3).map((w) => w.rkey)).toEqual(["changed"]);
+    } finally {
+      sqlite.close();
+    }
+  });
+  for (const fallback of [false, true]) {
+    it(`reuses a newly created revision for a later review (fallback=${fallback})`, async () => {
+      const { db, sqlite } = await createTestDb();
+      try {
+        const rows = ["Book Id,Title,Author,My Review"];
+        for (let i = 0; i < 10; i++) {
+          seedHiveBook(sqlite, `bk_new${i}`, `Title ${i}`, "Author");
+          rows.push(`${i + 1},Title ${i},Author,`);
+        }
+        rows.push("1,Title 0,Author,Recovered");
+        mockUpdateBookRecords.mockClear();
+        mockUpdateBookRecord.mockClear();
+        if (fallback)
+          mockUpdateBookRecords.mockImplementationOnce(async () => {
+            throw new Error("Rejected");
+          });
+        const agent = createMockAgent();
+        const post = mock(async (_method: string, { input }: any) => ({
+          ok: true,
+          data: { uri: `at://${agent.did}/buzz.bookhive.book/${input.rkey}`, cid: "repaired" },
+        }));
+        const events: any[] = [];
+        await processGoodreadsImport({
+          ctx: createMockCtx(db),
+          agent: { ...agent, post } as unknown as SessionClient,
+          csvData: new TextEncoder().encode(rows.join("\n")).buffer,
+          onSSE: (data) => {
+            events.push(JSON.parse(data));
+          },
+        });
+        expect(mockUpdateBookRecords).toHaveBeenCalledTimes(1);
+        expect(mockUpdateBookRecord).toHaveBeenCalledTimes(fallback ? 10 : 0);
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(post.mock.calls[0]![1].input).toMatchObject({
+          rkey: "bk_new0",
+          swapRecord: "created-bk_new0",
+          record: { review: "Recovered" },
+        });
+        expect(events.at(-1).reviewsBackfilled).toBe(1);
+        expect(events.at(-1).stageProgress.message).toContain("imported 10 books");
+      } finally {
+        await db.destroy();
+      }
+    });
+  }
+
+  it("rejects ambiguous catalogue, PDS and CSV identities before modifying identifiers or books", async () => {
+    const { db, sqlite } = await createTestDb();
+    try {
+      const did = "did:plc:test123";
+      const rows = ["Book Id,Title,Author,My Review"];
+      const records = ["catalogue", "pds", "csv", "multiple", "source"].map((title, i) => {
+        const hiveId = `bk_${title}`;
+        seedHiveBook(sqlite, hiveId, title, "Writer");
+        rows.push(`${i + 1},${title},Writer,${title === "multiple" ? "" : "Review"}`);
+        return {
+          uri: `at://${did}/buzz.bookhive.book/${title}`,
+          cid: "old",
+          value: {
+            $type: "buzz.bookhive.book",
+            title,
+            authors: "Writer",
+            hiveId,
+            createdAt: "2026-04-15T00:00:00.000Z",
+            ...(title === "pds" ? { identifiers: { hiveId, goodreadsId: "999" } } : {}),
+          },
+        };
+      });
+      rows.push("666,csv,Writer,Another edition");
+      records.push({ ...records[3]!, uri: `at://${did}/buzz.bookhive.book/duplicate` });
+      seedHiveBook(sqlite, "bk_alternative", "catalogue", "Writer");
+      sqlite.exec("UPDATE hive_book SET source='Goodreads',sourceId='9999' WHERE id='bk_source'");
+      const post = mock(async () => ({ ok: false }));
+      const events: any[] = [];
+      await processGoodreadsImport({
+        ctx: createMockCtx(db),
+        agent: {
+          did,
+          get: async () => ({ ok: true, data: { records } }),
+          post,
+        } as unknown as SessionClient,
+        csvData: new TextEncoder().encode(rows.join("\n")).buffer,
+        onSSE: (data) => {
+          events.push(JSON.parse(data));
+        },
+      });
+      expect(post).not.toHaveBeenCalled();
+      expect(events.at(-1).failedBookDetails).toHaveLength(5);
+      expect(
+        events.at(-1).failedBookDetails.every((row: any) => row.reason === "repair_error"),
+      ).toBe(true);
+      expect(await db.selectFrom("book_id_map").selectAll().execute()).toEqual([]);
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it("resumes a partially repaired burst only for the original untouched revisions", async () => {
+    const { db, sqlite } = await createTestDb();
+    try {
+      const ctx = createMockCtx(db);
+      let snapshot: unknown = null;
+      Object.assign(ctx.kv, {
+        getItem: async () => snapshot,
+        setItem: async (_key: string, data: unknown) => {
+          snapshot = data;
+        },
+      });
+      const did = "did:plc:test123";
+      const createdAt = "2026-04-15T00:00:00.000Z";
+      const finishedAt = "2024-01-01T23:00:00.000Z";
+      const rows = [
+        "Book Id,Title,Author,Date Read,Date Added,Exclusive Shelf,Read Count,Owned Copies,My Rating",
+      ];
+      const records = Array.from({ length: 6 }, (_, i) => {
+        const hiveId = `bk_resume${i}`;
+        const uri = `at://${did}/buzz.bookhive.book/r${i}`;
+        seedHiveBook(sqlite, hiveId, hiveId, "Writer");
+        rows.push(`${i + 1},${hiveId},Writer,,2024/01/02,to-read,0,0,0`);
+        sqlite
+          .prepare(`INSERT INTO user_book (uri,cid,userDid,createdAt,indexedAt,hiveId,title,authors,status,finishedAt,owned)
+          VALUES (?,'old',?,?,?,?,?,'Writer',?,?,1)`)
+          .run(uri, did, createdAt, createdAt, hiveId, hiveId, FINISHED, finishedAt);
+        return {
+          uri,
+          cid: "old",
+          value: {
+            $type: "buzz.bookhive.book",
+            hiveId,
+            title: hiveId,
+            authors: "Writer",
+            status: FINISHED,
+            owned: true,
+            createdAt,
+            finishedAt,
+            identifiers: { hiveId, goodreadsId: String(i + 1) },
+          },
+        };
+      });
+      const writes: string[] = [];
+      let interrupted = true;
+      const agent = {
+        did,
+        get: async () => ({ ok: true, data: { records } }),
+        post: async (_method: string, { input }: any) => {
+          if (interrupted && writes.length === 4)
+            return { ok: false, data: { error: "Unavailable" } };
+          const current = records[Number(input.rkey.slice(1))]!;
+          writes.push(input.rkey);
+          current.cid = "saved";
+          current.value = input.record;
+          return { ok: true, data: { uri: current.uri, cid: current.cid } };
+        },
+      } as unknown as SessionClient;
+      const run = () =>
+        processGoodreadsImport({
+          ctx,
+          agent,
+          csvData: new TextEncoder().encode(rows.join("\n")).buffer,
+          onSSE: () => {},
+        });
+      await run();
+      expect(writes).toHaveLength(4);
+      interrupted = false;
+      records[5]!.cid = "changed";
+      sqlite.exec("UPDATE user_book SET cid='changed' WHERE hiveId='bk_resume5'");
+      await run();
+      await run();
+      expect(writes).toEqual(["r0", "r1", "r2", "r3", "r4"]);
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it("repairs only untouched shifted Goodreads dates and drops the correction on a concurrent edit", async () => {
+    const { db, sqlite } = await createTestDb();
+    try {
+      const did = "did:plc:test123";
+      const createdAt = "2026-05-16T21:40:00.000Z";
+      const finishedAt = "2024-01-01T23:00:00.000Z";
+      const rows = [
+        "Book Id,Title,Author,Date Read,Date Added,Exclusive Shelf,My Review,Read Count,Owned Copies,My Rating",
+      ];
+      const records = [
+        "unread",
+        "dated",
+        "progress",
+        "edited",
+        "conflict",
+        "reread",
+        "different",
+        "unknown",
+        "isolated",
+        "blankCount",
+        "malformedCount",
+        "blankOwned",
+        "impossibleDate",
+        "badRead",
+        "badRating",
+      ].map((title, i) => {
+        const hiveId = `bk_${title}`;
+        const uri = `at://${did}/buzz.bookhive.book/${title}`;
+        const created = title === "isolated" ? "2026-05-15T21:40:00.000Z" : createdAt;
+        const value = {
+          $type: "buzz.bookhive.book",
+          hiveId,
+          title,
+          authors: "Author",
+          createdAt: created,
+          status: FINISHED,
+          finishedAt,
+          owned: true,
+          identifiers: { hiveId, goodreadsId: String(i + 1) },
+        };
+        seedHiveBook(sqlite, hiveId, title, "Author");
+        sqlite
+          .prepare(`INSERT INTO user_book (uri,cid,userDid,createdAt,indexedAt,hiveId,title,authors,status,finishedAt,owned,bookProgress)
+          VALUES (?,'old',?,?,?,?,?,'Author',?,?,1,?)`)
+          .run(
+            uri,
+            did,
+            created,
+            title === "edited" ? "2026-05-18T00:00:00.000Z" : created,
+            hiveId,
+            title,
+            FINISHED,
+            finishedAt,
+            title === "progress" ? '{"percent":20}' : null,
+          );
+        const read = title === "dated" || title === "unknown";
+        rows.push(
+          [
+            i + 1,
+            title,
+            "Author",
+            title === "dated" ? "2025/03/15" : title === "badRead" ? "invalid" : "",
+            title === "different"
+              ? "2024/01/03"
+              : title === "impossibleDate"
+                ? "2023/12/33"
+                : "2024/01/02",
+            read ? "read" : "to-read",
+            title === "conflict" || title === "dated" ? "Review" : "",
+            read || title === "reread"
+              ? 1
+              : title === "blankCount"
+                ? ""
+                : title === "malformedCount"
+                  ? "0?"
+                  : 0,
+            title === "blankOwned" ? "" : 0,
+            title === "badRating" ? "?" : 0,
+          ].join(","),
+        );
+        return { uri, cid: "old", value };
+      });
+      const writes: any[] = [];
+      const agent = {
+        did,
+        get: async (method: string) => ({
+          ok: true,
+          data:
+            method === "com.atproto.repo.listRecords"
+              ? { records }
+              : { cid: "edited", value: { ...records[4]!.value, stars: 9 } },
+        }),
+        post: async (_name: string, { input }: any) => {
+          if (input.rkey === "conflict" && input.swapRecord === "old")
+            return { ok: false, data: { error: "InvalidSwap" } };
+          writes.push(input);
+          return {
+            ok: true,
+            data: { uri: `at://${did}/buzz.bookhive.book/${input.rkey}`, cid: "saved" },
+          };
+        },
+      } as unknown as SessionClient;
+      const events: any[] = [];
+      await processGoodreadsImport({
+        ctx: createMockCtx(db),
+        agent,
+        csvData: new TextEncoder().encode(rows.join("\n")).buffer,
+        onSSE: (data) => {
+          events.push(JSON.parse(data));
+        },
+      });
+      expect(events.at(-1)).toMatchObject({ readingsRepaired: 2, reviewsBackfilled: 2 });
+      expect(writes.map((w) => w.rkey)).toEqual(["unread", "dated", "conflict"]);
+      expect(writes[0].record.status).toBe(WANTTOREAD);
+      expect(writes[0].record).not.toHaveProperty("finishedAt");
+      const corrected = new Date("2025/03/15").toISOString();
+      expect(writes[1].record).toMatchObject({
+        status: FINISHED,
+        finishedAt: corrected,
+        review: "Review",
+      });
+      expect(writes[2]).toMatchObject({
+        swapRecord: "edited",
+        record: { status: FINISHED, finishedAt, stars: 9, review: "Review" },
+      });
+      expect(
+        await db
+          .selectFrom("user_book")
+          .select(["status", "finishedAt"])
+          .where("cid", "=", "saved")
+          .orderBy("title")
+          .execute(),
+      ).toEqual([
+        { status: FINISHED, finishedAt: corrected },
+        { status: WANTTOREAD, finishedAt: null },
+      ]);
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  for (const scenario of [
+    "pending",
+    "newer",
+    "invalid",
+    "retry",
+    "rejected",
+    "existing",
+    "boundary",
+    "renamed",
+  ] as const) {
+    it(`protects existing books during review backfill: ${scenario}`, async () => {
+      const { db, sqlite } = await createTestDb();
+      try {
+        seedHiveBook(sqlite, "bk_existing", "Old Man's War", "John Scalzi");
+        if (scenario === "renamed") {
+          sqlite.exec(
+            `UPDATE hive_book SET rawTitle='Old Man’s War (#1)', source='Goodreads', sourceId='36510196'`,
+          );
+        }
+        const did = "did:plc:test123";
+        const uri = `at://${did}/buzz.bookhive.book/original`;
+        const value = {
+          $type: "buzz.bookhive.book",
+          hiveId: "bk_existing",
+          title: "My edition",
+          authors: "John Scalzi",
+          createdAt: "2025-01-01T00:00:00.000Z",
+          ...(scenario === "existing" ? { review: "Already reviewed" } : {}),
+        };
+        sqlite
+          .prepare(`INSERT INTO user_book (uri,cid,userDid,createdAt,indexedAt,hiveId,title,authors,owned,bookProgress,review)
+          VALUES (?,?,?,'','','bk_existing','My edition','John Scalzi',1,'{"percent":73}',?)`)
+          .run(
+            uri,
+            scenario === "newer" ? "newer" : "old",
+            did,
+            scenario === "newer" ? "Newer review" : null,
+          );
+        const writes: any[] = [];
+        const agent = {
+          did,
+          get: async (method: string) => ({
+            ok: true,
+            data:
+              method === "com.atproto.repo.listRecords"
+                ? { records: [{ uri, cid: "old", value }] }
+                : { cid: "fresh", value: { ...value, stars: 7 } },
+          }),
+          post: async (_name: string, { input }: any) => {
+            writes.push(input);
+            return scenario === "rejected" || (scenario === "retry" && writes.length === 1)
+              ? { ok: false, data: { error: "InvalidSwap" } }
+              : { ok: true, data: { uri, cid: "saved" } };
+          },
+        } as unknown as SessionClient;
+        const [header, first] = GOODREADS_CSV.split("\n");
+        const blank = first!.replace("Great book!", "");
+        const reviewed =
+          scenario === "invalid" ? first!.replace("Great book!", "a".repeat(15001)) : first!;
+        const rows = scenario === "pending" ? [reviewed, blank] : [blank, reviewed];
+        if (scenario === "boundary") {
+          for (let i = 0; i < 9; i++) {
+            seedHiveBook(sqlite, `bk_other${i}`, `Other ${i}`, "John Scalzi");
+            rows.splice(1, 0, blank.replace("Old Man's War", `Other ${i}`));
+          }
+        }
+        const events: any[] = [];
+        await processGoodreadsImport({
+          csvData: new TextEncoder().encode([header, ...rows].join("\n")).buffer,
+          ctx: createMockCtx(db),
+          agent,
+          onSSE: (data) => {
+            events.push(JSON.parse(data));
+          },
+        });
+        const complete = events.at(-1);
+        const row = await db
+          .selectFrom("user_book")
+          .selectAll()
+          .where("uri", "=", uri)
+          .executeTakeFirstOrThrow();
+        expect(row.owned).toBe(1);
+        expect(row.bookProgress).toBe('{"percent":73}');
+        if (scenario === "pending") {
+          await db
+            .insertInto("user_book")
+            .values({ ...row, owned: 0, bookProgress: null })
+            .onConflict((oc) => oc.column("uri").doUpdateSet(ingestedUserBookUpsertSet))
+            .execute();
+          expect(sqlite.query("SELECT owned, bookProgress FROM user_book").get()).toMatchObject({
+            owned: 1,
+            bookProgress: '{"percent":73}',
+          });
+        }
+        if (scenario === "invalid" || scenario === "rejected") {
+          expect(writes).toHaveLength(scenario === "invalid" ? 0 : 2);
+          expect(complete.failedBookDetails).toEqual([
+            {
+              hiveId: value.hiveId,
+              title: value.title,
+              author: value.authors,
+              reason: scenario === "invalid" ? "review_invalid" : "review_error",
+            },
+          ]);
+          expect(events.some((e) => e.event === "book-upload")).toBe(false);
+        } else if (scenario === "existing") {
+          expect(writes).toHaveLength(0);
+          expect(complete.reviewsBackfilled).toBe(0);
+        } else {
+          expect(complete.reviewsBackfilled).toBe(1);
+          expect(writes).toHaveLength(scenario === "retry" ? 2 : 1);
+          if (scenario === "retry") {
+            expect(writes[1]).toMatchObject({
+              swapRecord: "fresh",
+              record: { stars: 7, review: "Great book!" },
+            });
+          } else if (scenario === "newer") {
+            expect(row).toMatchObject({ cid: "newer", review: "Newer review" });
+          } else {
+            expect(row).toMatchObject({ cid: "saved", review: "Great book!" });
+          }
+        }
+      } finally {
+        await db.destroy();
+      }
+    });
+  }
+  for (const conflict of [false, true]) {
+    it(`backfills only missing Goodreads reviews (${conflict ? "concurrent edit" : "mixed batch"})`, async () => {
+      const { db, sqlite } = await createTestDb();
+      try {
+        seedHiveBook(sqlite, "bk_existing", "Old Man's War", "John Scalzi");
+        seedHiveBook(sqlite, "bk_new", "Europe in Autumn", "Dave Hutchinson");
+        const value = {
+          $type: "buzz.bookhive.book",
+          hiveId: "bk_existing",
+          title: "My edition",
+          authors: "John Scalzi",
+          createdAt: "2025-01-01T00:00:00.000Z",
+          stars: 4,
+          owned: false,
+        };
+        const uri = "at://did:plc:test123/buzz.bookhive.book/original";
+        const post = mock(async (_name: string, _opts: any) =>
+          conflict
+            ? { ok: false, data: { error: "InvalidSwap" } }
+            : { ok: true, data: { uri, cid: "saved" } },
+        );
+        const agent = {
+          did: "did:plc:test123",
+          post,
+          get: async (method: string) => ({
+            ok: true,
+            data:
+              method === "com.atproto.repo.listRecords"
+                ? { records: [{ uri, cid: "old", value }] }
+                : { cid: "edited", value: { ...value, review: "My edit" } },
+          }),
+        } as unknown as SessionClient;
+        mockUpdateBookRecords.mockImplementationOnce(async () => {
+          throw new Error("Batch rejected");
+        });
+        mockUpdateBookRecord.mockClear();
+        const events: any[] = [];
+        await processGoodreadsImport({
+          csvData: new TextEncoder().encode(GOODREADS_CSV).buffer,
+          ctx: createMockCtx(db),
+          agent,
+          onSSE: (data) => {
+            events.push(JSON.parse(data));
+          },
+        });
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(post.mock.calls[0]).toEqual([
+          "com.atproto.repo.putRecord",
+          {
+            input: {
+              repo: agent.did,
+              collection: value.$type,
+              rkey: "original",
+              swapRecord: "old",
+              record: { ...value, review: "Great book!" },
+            },
+          },
+        ]);
+        expect(mockUpdateBookRecord.mock.calls.map(([input]) => input.hiveId)).toEqual(["bk_new"]);
+        expect(events.find((e) => e.event === "book-upload").book).toMatchObject({
+          alreadyExists: true,
+          stars: 4,
+          review: conflict ? "My edit" : "Great book!",
+        });
+        const row = await db.selectFrom("user_book").select(["cid", "review"]).executeTakeFirst();
+        expect(row).toEqual(conflict ? undefined : { cid: "saved", review: "Great book!" });
+      } finally {
+        await db.destroy();
+      }
+    });
+  }
   for (const allFail of [false, true]) {
     it(`reports only confirmed fallback writes when ${allFail ? "all" : "one"} saves fail`, async () => {
       const { db, sqlite } = await createTestDb();
@@ -168,7 +787,7 @@ describe("confirmed CSV saves", () => {
       });
       mockUpdateBookRecord.mockImplementation(async ({ hiveId }) => {
         if (allFail || hiveId === "bk_failed") throw new Error("Synthetic individual rejection");
-        return { book: {}, userBook: {} };
+        return saved({ hiveId });
       });
       try {
         seedHiveBook(sqlite, "bk_failed", "Old Man's War", "John Scalzi");
@@ -201,8 +820,8 @@ describe("confirmed CSV saves", () => {
         ).toBe(true);
         expect(events.filter((event) => event.event === "import-error")).toHaveLength(1);
       } finally {
-        mockUpdateBookRecords.mockImplementation(async () => {});
-        mockUpdateBookRecord.mockImplementation(async () => ({ book: {}, userBook: {} }));
+        mockUpdateBookRecords.mockImplementation(saveBatch);
+        mockUpdateBookRecord.mockImplementation(async (input) => saved(input));
         await db.destroy();
       }
     });
@@ -539,7 +1158,6 @@ describe("CSV header validation", () => {
       try {
         const agent = createMockAgent();
         const events: any[] = [];
-        const callsBefore = mockGetUserRepoRecords.mock.calls.length;
         await process({
           csvData: new TextEncoder().encode("unrecognized_column\nnot-a-book\n").buffer,
           ctx: createMockCtx(db),
@@ -550,7 +1168,7 @@ describe("CSV header validation", () => {
         });
         expect(events.map((event) => event.event)).toEqual(["import-start", "import-error"]);
         expect(events[1].error).toContain("missing");
-        expect(mockGetUserRepoRecords.mock.calls.length).toBe(callsBefore);
+        expect(agent.get).not.toHaveBeenCalled();
         expect(agent.post).not.toHaveBeenCalled();
       } finally {
         await db.destroy();

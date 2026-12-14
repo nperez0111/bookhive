@@ -55,8 +55,25 @@ export const LibraryImport: FC = () => {
               >
                 export your library from Goodreads
               </a>
-              , then upload the CSV file below.
+              , then upload the CSV file below. Re-importing can fill missing reviews and correct
+              reading statuses and dates affected by the earlier Goodreads export change.
             </p>
+            <label class="mt-4 flex min-h-10 cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                id="prefer-goodreads"
+                autocomplete="off"
+                class="focus-ring mt-1"
+              />
+              <span>
+                <span class="block font-medium">Use my Goodreads version</span>
+                <span class="block text-sm text-muted-foreground">
+                  Replace the status, finish date, rating and review on matching books. An empty
+                  date or review clears yours, and an unrated book loses its rating. BookHive keeps
+                  your progress, ownership and reread history.
+                </span>
+              </span>
+            </label>
           </div>
 
           <div id="storygraph-instructions" class="mb-6 hidden">
@@ -130,6 +147,9 @@ export const LibraryImport: FC = () => {
                 'input[name="import-service"]',
               ) as NodeListOf<HTMLInputElement>;
               const goodreadsInstructions = document.getElementById("goodreads-instructions");
+              const preferGoodreads = document.getElementById(
+                "prefer-goodreads",
+              ) as HTMLInputElement | null;
               const storygraphInstructions = document.getElementById("storygraph-instructions");
               const hardcoverInstructions = document.getElementById("hardcover-instructions");
 
@@ -137,6 +157,8 @@ export const LibraryImport: FC = () => {
                 const selectedService = document.querySelector(
                   'input[name="import-service"]:checked',
                 ) as HTMLInputElement;
+                if (preferGoodreads && selectedService?.value !== "goodreads")
+                  preferGoodreads.checked = false;
                 if (!selectedService || selectedService.value === "goodreads") {
                   goodreadsInstructions?.classList.remove("hidden");
                   storygraphInstructions?.classList.add("hidden");
@@ -202,9 +224,6 @@ export const LibraryImport: FC = () => {
                   return;
                 }
                 importing = true;
-                try {
-                  localStorage.removeItem("bookhive_import_results");
-                } catch {}
 
                 const selectedService = document.querySelector(
                   'input[name="import-service"]:checked',
@@ -218,6 +237,10 @@ export const LibraryImport: FC = () => {
 
                 const form = new FormData();
                 form.append("export", files[0]!);
+                if (selectedService?.value === "goodreads" && preferGoodreads?.checked) {
+                  form.append("preferGoodreads", "true");
+                  preferGoodreads.checked = false;
+                }
 
                 // Hide the card immediately and show the import table
                 const importCard = document.getElementById("import-card");
@@ -266,6 +289,9 @@ export const LibraryImport: FC = () => {
                           stars: event.stars ?? event.book?.stars,
                           review: event.review ?? event.book?.review,
                           alreadyExists: event.alreadyExists ?? event.book?.alreadyExists,
+                          reviewBackfilled: event.book?.reviewBackfilled,
+                          readingRepaired: event.book?.readingRepaired,
+                          updatedFromGoodreads: event.book?.updatedFromGoodreads,
                         },
                       });
                     } else if (event.event === "import-error") {

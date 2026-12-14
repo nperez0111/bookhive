@@ -19,10 +19,19 @@ import {
   type HardcoverBook,
 } from "../../core/csv";
 import { updateBookRecords, updateBookRecord } from "../../services/getBook";
-import { getImportBookRecords } from "../../services/importBookRecords";
+import { UnconfirmedBookBatch } from "../../services/bookRecordWrite";
+import {
+  repairImportBook,
+  getImportBookRecords,
+  legacyImportCandidates,
+} from "../../services/importBookRecords";
 import {
   normalizeStr,
   mapGoodreadsStatus,
+  legacyGoodreadsRepair,
+  goodreadsReplacement,
+  type GoodreadsReplacement,
+  type ReadingRepair,
   mapStorygraphStatus,
   mergeGoodreadsIdentifiers,
   mergeStorygraphIdentifiers,
@@ -74,6 +83,19 @@ function csvRows<T>(csvData: ArrayBuffer, parser: () => TransformStream<Uint8Arr
 type BookUpdate = Partial<BookRecord.Record> & {
   coverImage?: string;
   alreadyExists?: boolean;
+  reviewBackfilled?: boolean;
+  readingRepaired?: boolean;
+  readingRepair?: ReadingRepair;
+  replacement?: GoodreadsReplacement;
+  updatedFromGoodreads?: boolean;
+  edition?: string;
+};
+
+type RepairResults = {
+  updated: number;
+  reviews: number;
+  readings: number;
+  failures: Map<string, { hiveId: string; title: string; author: string; reason: string }>;
 };
 
 /** Flush a batch of matched books to the user's PDS. */
@@ -82,6 +104,7 @@ async function flushBatch({
   ctx,
   agent,
   bookRecords,
+  repairs,
   onSSE,
   id,
   matchedBooks,
@@ -93,7 +116,8 @@ async function flushBatch({
   batch: Map<HiveId, BookUpdate>;
   ctx: ImportContext;
   agent: SessionClient;
-  bookRecords: Promise<{ books: Map<string, BookRecord.Record> }>;
+  bookRecords: Awaited<ReturnType<typeof getImportBookRecords>>;
+  repairs: RepairResults | undefined;
   onSSE: (data: string) => void | Promise<void>;
   id: { value: number };
   matchedBooks: { value: number };
@@ -118,21 +142,102 @@ async function flushBatch({
   );
 
   const confirmed = new Set<HiveId>();
+  const rememberCreate = (hiveId: HiveId, uri: string, cid: string, value: BookRecord.Record) => {
+    if (!uri || !cid || value.hiveId !== hiveId) throw new Error("Missing import confirmation");
+    bookRecords.books.set(uri.slice(uri.lastIndexOf("/") + 1), value);
+    bookRecords.byHiveId.set(value.hiveId, { uri, cid, value });
+    confirmed.add(hiveId);
+  };
+  const creates = new Map<HiveId, BookUpdate>();
+  for (const [hiveId, book] of batch) {
+    const existing = bookRecords.byHiveId.get(hiveId);
+    if (!existing) {
+      creates.set(hiveId, book);
+      continue;
+    }
+    // Keep existing records out of the full-row individual fallback, too.
+    let reviewBackfilled = false;
+    let readingRepaired = false;
+    let updatedFromGoodreads = false;
+    if (repairs && (book.replacement || book.review?.trim() || book.readingRepair)) {
+      const failure = { hiveId, title: existing.value.title, author: existing.value.authors };
+      try {
+        const outcome = await repairImportBook(
+          ctx,
+          agent,
+          existing,
+          book.review,
+          book.readingRepair,
+          book.edition,
+          book.replacement,
+        );
+        if (outcome === "invalid") {
+          repairs.failures.set(hiveId, {
+            ...failure,
+            reason: book.replacement || book.readingRepair ? "repair_error" : "review_invalid",
+          });
+          continue;
+        }
+        if (outcome) {
+          updatedFromGoodreads = !!book.replacement;
+          if (updatedFromGoodreads) repairs.updated++;
+          reviewBackfilled = outcome.reviewBackfilled;
+          readingRepaired = outcome.readingRepaired;
+          if (reviewBackfilled) repairs.reviews++;
+          if (readingRepaired) repairs.readings++;
+        }
+        if (outcome || existing.value.review?.trim()) repairs.failures.delete(hiveId);
+      } catch (error) {
+        ctx.addWideEventContext({ import_repair: "failed", error: errorMessage(error), hiveId });
+        repairs.failures.set(hiveId, {
+          ...failure,
+          reason: book.replacement || book.readingRepair ? "repair_error" : "review_error",
+        });
+        continue;
+      }
+    }
+    batch.set(hiveId, {
+      ...existing.value,
+      coverImage: book.coverImage,
+      alreadyExists: true,
+      reviewBackfilled,
+      readingRepaired,
+      updatedFromGoodreads,
+    });
+    confirmed.add(hiveId);
+  }
   try {
-    await updateBookRecords({ ctx, agent, updates: batch, bookRecords, skipAutoDate: true });
-    for (const hiveId of batch.keys()) confirmed.add(hiveId);
+    if (creates.size) {
+      await updateBookRecords({
+        ctx,
+        agent,
+        updates: creates,
+        bookRecords: Promise.resolve(bookRecords),
+        onConfirmed: rememberCreate,
+        skipAutoDate: true,
+      });
+    }
   } catch (error) {
+    if (error instanceof UnconfirmedBookBatch) throw error;
     ctx.addWideEventContext({
       import_batch_update: "failed",
       error: errorMessage(error),
-      book_count: batch.size,
+      book_count: creates.size,
     });
     let individualSuccesses = 0;
     let individualFailures = 0;
-    for (const [hiveId, bookUpdate] of batch.entries()) {
+    for (const [hiveId, bookUpdate] of creates) {
+      if (confirmed.has(hiveId)) continue;
       try {
-        await updateBookRecord({ ctx, agent, hiveId, updates: bookUpdate, skipAutoDate: true });
-        confirmed.add(hiveId);
+        const { book, userBook } = await updateBookRecord({
+          ctx,
+          agent,
+          hiveId,
+          updates: bookUpdate,
+          skipAutoDate: true,
+          createOnly: true,
+        });
+        rememberCreate(hiveId, userBook.uri, userBook.cid, book);
         individualSuccesses++;
       } catch (individualError) {
         individualFailures++;
@@ -177,7 +282,7 @@ async function flushBatch({
         author: book?.["authors"],
         uploaded: 1,
         processed,
-        failed: unmatchedBooks.length,
+        failed: unmatchedBooks.length + (repairs?.failures.size ?? 0),
         total: totalBooks,
         event: "book-upload",
         stage: "uploading",
@@ -197,6 +302,9 @@ async function flushBatch({
               stars: book["stars"],
               review: book["review"],
               alreadyExists: book["alreadyExists"],
+              reviewBackfilled: book.reviewBackfilled,
+              readingRepaired: book.readingRepaired,
+              updatedFromGoodreads: book.updatedFromGoodreads,
             }
           : undefined,
         id: id.value++,
@@ -224,6 +332,9 @@ type CsvImportSource<TBook> = {
   title: (book: TBook) => string;
   /** The author string as stored in `hive_book.authors` for this source. */
   author: (book: TBook) => string;
+  goodreadsId?: (book: TBook) => string;
+  readingRepair?: (book: TBook, record: BookRecord.Record) => ReadingRepair | undefined;
+  replacement?: (book: TBook) => GoodreadsReplacement | undefined;
   mergeIdentifiers: (
     book: TBook,
     existingIdentifiers: BookIdentifiers,
@@ -256,6 +367,10 @@ async function processCsvImport<TBook>({
   const id = { value: 0 };
   const matchedBooks = { value: 0 };
   const uploadedBooks = { value: 0 };
+  const repairs: RepairResults | undefined =
+    source.name === "goodreads"
+      ? { updated: 0, reviews: 0, readings: 0, failures: new Map() }
+      : undefined;
   const unmatchedBooks: Array<{ book: TBook; reason: string }> = [];
   const unmatchedSet = new Set<string>();
 
@@ -282,15 +397,29 @@ async function processCsvImport<TBook>({
     return;
   }
 
-  // A count-only first pass preserves the exact parser-derived SSE totals
-  // before any PDS writes. The second pass processes groups of three, with bounded
-  // parser input chunks instead of retaining the whole parsed library.
+  // Detect conflicting editions before either row can write, even across batches.
+  // Keep only identity keys, never reviews, notes or whole parsed rows.
+  const editions = new Map<string, string | null>();
+  const duplicateEditions = new Set<string>();
+  const seenEditions = new Set<string>();
+  const identity = (book: TBook) => JSON.stringify([source.title(book), source.author(book)]);
   let totalBooks = 0;
-  for await (const _book of csvRows(csvData, source.parser)) totalBooks++;
+  for await (const book of csvRows(csvData, source.parser)) {
+    totalBooks++;
+    if (!source.goodreadsId) continue;
+    const edition = source.goodreadsId(book);
+    const key = identity(book);
+    if (!editions.has(key)) editions.set(key, edition);
+    else if (editions.get(key) !== edition) editions.set(key, null);
+    if (seenEditions.has(edition)) duplicateEditions.add(edition);
+    seenEditions.add(edition);
+  }
 
-  const existingRecords = await getImportBookRecords({ agent });
-  const bookRecords = Promise.resolve(existingRecords);
-  const existingHiveIds = new Set(Array.from(existingRecords.books.values(), (b) => b.hiveId));
+  const bookRecords = await getImportBookRecords({ agent });
+  const existingHiveIds = new Set(bookRecords.byHiveId.keys());
+  const candidates = source.readingRepair
+    ? await legacyImportCandidates(ctx, agent.did, bookRecords.byHiveId)
+    : undefined;
 
   // Phase 2: search in groups of SEARCH_CONCURRENCY, process results in order.
   let currentBatch = new Map<HiveId, BookUpdate>();
@@ -305,17 +434,42 @@ async function processCsvImport<TBook>({
         chunk.push(value);
       }
       // Exact catalogue hits must not wait on an external search. Keep the same
-      // title/author predicate after a miss: search results are not themselves a
+      // predicates after a miss: search results are not themselves a
       // match. Observe failures immediately even while SSE backpressure or earlier
       // rows hold up ordered consumption of the rest of this bounded chunk.
       const searches = chunk.map((book) => {
-        const findExactMatch = () =>
-          ctx.db
+        const findExactMatch = async () => {
+          const exact = await ctx.db
             .selectFrom("hive_book")
-            .select(["id", "title", "cover", "identifiers"])
+            .select(["id", "title", "cover", "identifiers", "source", "sourceId"])
             .where("hive_book.rawTitle", "=", source.title(book))
             .where("authors", "=", source.author(book))
-            .executeTakeFirst();
+            .limit(source.goodreadsId ? 2 : 1)
+            .execute();
+          const edition = source.goodreadsId?.(book);
+          const first = exact[0];
+          if (!source.goodreadsId) return first;
+          if (first && exact.length > 1) return { ...first, ambiguous: true };
+          if (!edition || !/^\d+$/.test(edition)) return first;
+
+          // Series punctuation can change. Use the catalogue's original edition
+          // ID, not book_id_map (other imports can overwrite that mapping).
+          // sourceId alone is unindexed; narrow to the exact author first.
+          const matches = await ctx.db
+            .selectFrom("hive_book_author")
+            .innerJoin("hive_book", "hive_book.id", "hive_book_author.hiveId")
+            .select(["id", "title", "cover", "identifiers", "source", "sourceId"])
+            .where("hive_book_author.author", "=", source.author(book))
+            .where("hive_book.source", "=", "Goodreads")
+            .where("hive_book.sourceId", "=", edition)
+            .limit(2)
+            .execute();
+          const match = matches[0];
+          if (match && (matches.length > 1 || (first && first.id !== match.id))) {
+            return { ...match, ambiguous: true };
+          }
+          return first ?? match;
+        };
         return (async () => {
           const local = await findExactMatch();
           if (local) return local;
@@ -363,6 +517,30 @@ async function processCsvImport<TBook>({
           continue;
         }
 
+        const hiveId = hiveBook.id as HiveId;
+        const existing = bookRecords.byHiveId.get(hiveId);
+        const edition = source.goodreadsId?.(book);
+        const catalogueEdition =
+          hiveBook.source?.toLowerCase() === "goodreads" ? hiveBook.sourceId : undefined;
+        const pdsEdition = existing?.value.identifiers?.goodreadsId;
+        // All Goodreads writes, including identifier changes, require one identity.
+        const knownEditions = new Set([edition, catalogueEdition, pdsEdition].filter(Boolean));
+        const replacement = source.replacement?.(book);
+        if (
+          repairs &&
+          ("ambiguous" in hiveBook ||
+            existing?.ambiguous ||
+            bookRecords.invalidHiveIds.has(hiveId) ||
+            editions.get(identity(book)) === null ||
+            knownEditions.size > 1 ||
+            (source.replacement && (!edition || duplicateEditions.has(edition) || !replacement)) ||
+            (edition && !/^\d+$/.test(edition)))
+        ) {
+          matchedBooks.value++;
+          repairs.failures.set(hiveId, { hiveId, title, author, reason: "repair_error" });
+          continue;
+        }
+
         const existingIdentifiers: BookIdentifiers = hiveBook.identifiers
           ? JSON.parse(hiveBook.identifiers)
           : {};
@@ -375,10 +553,20 @@ async function processCsvImport<TBook>({
           await persistMergedIdentifiers(ctx, hiveBook.id as HiveId, newIdentifiers);
         }
 
-        currentBatch.set(
-          hiveBook.id as HiveId,
-          source.buildRecord({ book, hiveBook, existingHiveIds }),
-        );
+        const update: BookUpdate = source.buildRecord({ book, hiveBook, existingHiveIds });
+        update.edition = edition || catalogueEdition || pdsEdition;
+        if (existing) update.replacement = replacement;
+        if (
+          existing &&
+          edition &&
+          !duplicateEditions.has(edition) &&
+          candidates?.get(existing.uri) === existing.cid
+        ) {
+          update.readingRepair = source.readingRepair?.(book, existing.value);
+        }
+        const prior = currentBatch.get(hiveId);
+        if (repairs && prior?.review?.trim()) update.review = prior.review;
+        currentBatch.set(hiveId, update);
 
         if (currentBatch.size >= BATCH_SIZE) {
           await flushBatch({
@@ -386,6 +574,7 @@ async function processCsvImport<TBook>({
             ctx,
             agent,
             bookRecords,
+            repairs,
             onSSE,
             id,
             matchedBooks,
@@ -407,6 +596,7 @@ async function processCsvImport<TBook>({
     ctx,
     agent,
     bookRecords,
+    repairs,
     onSSE,
     id,
     matchedBooks,
@@ -416,21 +606,31 @@ async function processCsvImport<TBook>({
     makeFallbackBook: source.makeFallbackBook,
   });
 
+  const failures = deduplicateUnmatchedWithDetails(
+    unmatchedBooks,
+    (b) => source.title(b),
+    (b) => source.author(b),
+    source.toDetails,
+  );
+  // Repair failures are not catalogue misses. Never offer a full-row manual retry.
+  for (const failure of repairs?.failures.values() ?? []) {
+    failures.failedBooks.push({ title: failure.title, author: failure.author });
+    failures.failedBookDetails.push(failure);
+  }
+  const failed = failures.failedBooks.length;
   await onSSE(
     sseJSON({
       event: "import-complete",
       stage: "complete",
+      reviewsBackfilled: repairs?.reviews ?? 0,
+      readingsRepaired: repairs?.readings ?? 0,
+      updatedFromGoodreads: repairs?.updated ?? 0,
       stageProgress: {
         current: matchedBooks.value,
         total: totalBooks,
-        message: `Import complete! Successfully imported ${uploadedBooks.value} books${unmatchedBooks.length > 0 ? ` (${unmatchedBooks.length} failed)` : ""}`,
+        message: `Import complete! Successfully imported ${uploadedBooks.value} books${repairs?.updated ? ` · Updated from Goodreads: ${repairs.updated}` : ""}${repairs?.reviews ? ` · Reviews added: ${repairs.reviews}` : ""}${repairs?.readings ? ` · Reading records corrected: ${repairs.readings}` : ""}${failed ? ` (${failed} failed)` : ""}`,
       },
-      ...deduplicateUnmatchedWithDetails(
-        unmatchedBooks,
-        (b) => source.title(b),
-        (b) => source.author(b),
-        source.toDetails,
-      ),
+      ...failures,
       id: id.value++,
     }),
   );
@@ -477,6 +677,8 @@ const goodreadsSource: CsvImportSource<GoodreadsBook> = {
   name: "goodreads",
   requiredHeaders: ["Book Id", "Title", "Author"],
   parser: getGoodreadsCsvParser,
+  goodreadsId: (b) => b.bookId,
+  readingRepair: legacyGoodreadsRepair,
   title: (b) => b.title,
   author: (b) => b.author,
   mergeIdentifiers: (book, existingIdentifiers, hiveBookId) =>
@@ -523,7 +725,10 @@ const goodreadsSource: CsvImportSource<GoodreadsBook> = {
     isbn13: normalizeIsbn13(b.book.isbn13) ?? undefined,
     stars: normalizeGoodreadsRating(b.book.myRating),
     review: b.book.myReview || undefined,
-    finishedAt: b.book.dateRead ? b.book.dateRead.toISOString() : undefined,
+    finishedAt:
+      b.book.dateRead && Number.isFinite(b.book.dateRead.getTime())
+        ? b.book.dateRead.toISOString()
+        : undefined,
     status: mapGoodreadsStatus(b.book),
     reason: b.reason,
   }),
@@ -620,8 +825,21 @@ type ImportArgs = {
   onSSE: (data: string) => void | Promise<void>;
 };
 
-export const processGoodreadsImport = (a: ImportArgs) =>
-  processCsvImport({ ...a, source: goodreadsSource });
+const replaceGoodreadsSource: CsvImportSource<GoodreadsBook> = {
+  ...goodreadsSource,
+  requiredHeaders: [
+    ...goodreadsSource.requiredHeaders,
+    "My Rating",
+    "Date Read",
+    "Exclusive Shelf",
+    "My Review",
+  ],
+  readingRepair: undefined,
+  replacement: goodreadsReplacement,
+};
+
+export const processGoodreadsImport = (a: ImportArgs & { preferGoodreads?: boolean }) =>
+  processCsvImport({ ...a, source: a.preferGoodreads ? replaceGoodreadsSource : goodreadsSource });
 export const processStorygraphImport = (a: ImportArgs) =>
   processCsvImport({ ...a, source: storygraphSource });
 export const processHardcoverImport = (a: ImportArgs) =>

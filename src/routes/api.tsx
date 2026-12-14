@@ -20,6 +20,7 @@ import { HIVE_ID_PATTERN } from "../core/hiveId";
 import { jsonUnauthorized } from "./authResponse";
 
 const updateBookSchema = z.object({
+  createOnly: z.boolean().optional(),
   hiveId: z.string(),
   status: z.optional(z.string()),
   owned: z.optional(z.boolean()),
@@ -89,7 +90,7 @@ const app = new Hono<AppEnv>()
       return jsonUnauthorized(c);
     }
     const payload = c.req.valid("json");
-    const { hiveId, bookProgress, ...updates } = payload;
+    const { hiveId, bookProgress, createOnly, ...updates } = payload;
 
     let normalizedProgress: BookProgress | undefined | null = bookProgress as
       | BookProgress
@@ -117,6 +118,7 @@ const app = new Hono<AppEnv>()
           ctx: c.get("ctx"),
           agent,
           hiveId: hiveId as HiveId,
+          createOnly,
           updates,
         });
         endTime(c, "pds_update_book");

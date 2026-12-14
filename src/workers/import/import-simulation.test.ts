@@ -38,12 +38,14 @@ const mockGetUserRepoRecords = mock(async () => ({
   books: new Map(),
   buzzes: new Map(),
 }));
-const mockUpdateBookRecords = mock(async () => {
+const mockUpdateBookRecords = mock(async ({ updates, onConfirmed }: any) => {
   await delay(PDS_BATCH_DELAY);
+  for (const [hiveId, book] of updates)
+    onConfirmed(hiveId, `at://test/book/${hiveId}`, "created", book);
 });
-const mockUpdateBookRecord = mock(async () => {
+const mockUpdateBookRecord = mock(async ({ hiveId, updates }: any) => {
   await delay(PDS_INDIVIDUAL_DELAY);
-  return { book: {}, userBook: {} };
+  return { book: updates, userBook: { uri: `at://test/book/${hiveId}`, cid: "created" } };
 });
 
 void mock.module("../../services/searchBooks", () => ({
@@ -57,13 +59,6 @@ void mock.module("../../services/getBook", () => ({
   getUserRepoRecords: mockGetUserRepoRecords,
   updateBookRecords: mockUpdateBookRecords,
   updateBookRecord: mockUpdateBookRecord,
-  getUserBook: mock(async () => null),
-  updateUserBook: mock(async () => {}),
-  getBookRecord: mock(async () => null),
-}));
-
-void mock.module("../../services/importBookRecords", () => ({
-  getImportBookRecords: mockGetUserRepoRecords,
 }));
 
 // Import after mocking
@@ -139,6 +134,7 @@ function createMockAgent(): SessionClient {
     did: "did:plc:simtest123",
     get: mock(async (name: string, opts?: any) => {
       calls.push({ method: "get", name, opts });
+      if (name === "com.atproto.repo.listRecords") return { ok: true, data: { records: [] } };
       if (name === "com.atproto.sync.getRepo") {
         return { ok: false, data: { error: "not-found", message: "test" } };
       }

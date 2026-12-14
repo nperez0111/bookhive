@@ -54,13 +54,61 @@ bounded before `formData()` materializes a file, including requests without Cont
 Admissions span upload processing or the import worker/SSE lifetime, not just parsing.
 CSV processing counts in a first pass, then processes bounded row groups; its unmatched report
 is still complete. All three importers check the existing exact raw-title/author catalogue match
-before searching externally, and recheck that same predicate after a miss is searched. Search
+before searching externally, and recheck after a miss is searched. Goodreads also accepts
+a unique numeric `Goodreads` sourceId with an exact indexed author when titles change;
+the mutable `book_id_map` is not proof of edition identity. Conflicting CSV editions for
+one title/author, conflicting catalogue or PDS edition IDs and ambiguous matches are
+reported before changing identifiers. A missing ID alone doesn't preclude a unique
+title/author review match. Search
 results alone never establish a match. Searches remain bounded to three rows and results/events
 are consumed in CSV order; failures are observed immediately even behind SSE backpressure.
 This avoids spending the five-minute job budget on searches for books already in the catalogue;
 it does not make the job resumable or remove its total deadline. Previously confirmed ten-book
 batches remain saved after interruption, so a timeout can leave a partially imported library.
-When a batch write falls back to individual writes, only confirmed saves emit `book-upload`
+Goodreads columns are mapped by header: removing Average Rating shifted My Review into
+Exclusive Shelf and Date Added into Date Read in the original positional parser.
+Malformed row widths or missing titles/authors abort the counting pass before any writes.
+Goodreads ratings can be decimal; convert once to the nearest half star. `did-not-finish`
+maps to Abandoned. The web-only checkbox “Use my Goodreads version” sends the optional
+multipart field `preferGoodreads=true` to `/import/goodreads` for one upload. This mode
+requires all four export columns and replaces status, finish date, rating and review on
+unique matches. Zero stars and empty reviews clear those fields; only `read` keeps a
+finish date. Skip finish dates before the retained start, unsupported shelves, malformed values and duplicate editions. Never retry
+an explicit replacement after a CID conflict. Leave start, progress, history, ownership and
+other PDS fields alone. `updatedFromGoodreads` counts changed records, excluding no-ops.
+
+By default, re-import fills blank reviews and can repair legacy reading state without counting books as new.
+The worker keeps existing books outside both batch creates and their individual fallback:
+replaying a full CSV row there could overwrite later edits. Repairs share a single write
+against the original PDS key and CID. Only a missing review can retry after a conflict.
+
+The reading correction is intentionally narrower than a shelf sync. Require five or more
+distinct unambiguous records created in one minute in 2026 before the June 17 parser fix
+(`2f9e2e2`), finished at 22:00/23:00 UTC (observed local midnight) and marked owned by
+the old writer. A whole shelf can share a Date Added. Each correction also requires the
+same Goodreads ID and rating, completion at that Date Added, zero CSV owned copies, and
+a matching mirror CID, status, finish and `indexedAt == createdAt`. Skip starts, progress
+and reread history. Only unread `to-read` rows with no Date Read lose the false finish;
+single-read `read` rows need a distinct explicit Date Read predating import to replace it.
+Never infer a missing date. `readingRepaired` and `readingsRepaired` report these changes.
+Missing or malformed ratings, blank or malformed counts, invalid calendar dates and repeated edition IDs cannot authorize
+a correction. Before writing, `goodreads_bursts:<did>` records eligible URI/CID pairs
+in SQLite KV so an interrupted run can resume even after fewer than five candidates
+remain. All other checks still apply. Subsequent scans drop stale revisions; account
+deletion clears the key. Browser results live only in component state; on mount the
+import island deletes the old shared localStorage entry without reading it.
+
+Duplicate Goodreads rows retain the first nonblank review in a batch. Ambiguous PDS
+records, invalid merged records and failed writes are reported separately from
+catalogue misses: manual matching would replay the full CSV row. The mirror patch
+checks the prior CID and preserves local ownership and pending reading progress.
+`reviewBackfilled` on the uploaded book and `reviewsBackfilled` on completion
+distinguish these writes from new books and unchanged matches.
+Batch acknowledgements and individual create-only fallback saves extend the in-job record
+index so a later row targets the same key and CID. Manual matching uses `createOnly` on
+`POST /api/update-book` under the book lock, rejecting existing library entries.
+Only explicit XRPC validation rejections permit batch fallback. Lost or incomplete batch responses stop
+the job rather than blindly creating again. Only confirmed saves emit `book-upload`
 events or increase the imported count. Failed attempts still advance processed-row accounting
 and remain in the failure report; an attempted write is never reported as a successful upload.
 Imports enumerate only book records from the PDS in pages, preserving their

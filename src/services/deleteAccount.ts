@@ -122,6 +122,7 @@ export async function deleteAccountData({
   // Commit the no-resurrection marker before removing legacy personal data.
   // Unlike opportunistic drain cleanup, account deletion must surface failure for retry.
   await kv.removeItem(`sync_pending:${did}`);
+  await kv.removeItem(`goodreads_bursts:${did}`);
 
   // Remove uploaded library files from disk
   // Keep filesystem I/O outside the SQLite write transaction. If it fails, the

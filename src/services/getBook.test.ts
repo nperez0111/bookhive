@@ -8,7 +8,8 @@ import type { BookUtilContext } from "../context";
 import { FINISHED, READING, WANTTOREAD } from "../constants";
 import type { Database } from "../db";
 import type { BookRecordValue, HiveId } from "../types";
-import { getBookRecord, getUserBook, updateBookRecord } from "./getBook";
+import { getBookRecord, getUserBook, updateBookRecord, updateBookRecords } from "./getBook";
+import { UnconfirmedBookBatch } from "./bookRecordWrite";
 import { completeUserBookRecord } from "./userBookFollowUp";
 import * as followUpModule from "./userBookFollowUp";
 import { recordFromUserBook } from "./userBookStore";
@@ -145,6 +146,43 @@ describe("updateBookRecord", () => {
 
   afterEach(async () => {
     await db.destroy();
+  });
+
+  it("publishes batch revisions only with a complete PDS acknowledgement", async () => {
+    const confirmed: string[] = [];
+    const { agent } = fakePds();
+    const save = () =>
+      updateBookRecords({
+        ctx,
+        agent,
+        updates: new Map([[HIVE_ID, { title: "Dune", authors: "Frank Herbert" }]]),
+        bookRecords: Promise.resolve({ books: new Map() }),
+        onConfirmed: (id, uri, cid, record) => confirmed.push(id, uri, cid, record.title),
+      });
+    agent.post = async () => ({ ok: true, data: {} });
+    expect(await save().catch((error: unknown) => error)).toBeInstanceOf(UnconfirmedBookBatch);
+    agent.post = async () => ({ ok: false, status: 504, data: { error: "GatewayTimeout" } });
+    expect(await save().catch((error: unknown) => error)).toBeInstanceOf(UnconfirmedBookBatch);
+    expect(confirmed).toEqual([]);
+    agent.post = async () => ({
+      ok: true,
+      data: {
+        results: [{ $type: "com.atproto.repo.applyWrites#createResult", uri: URI, cid: "saved" }],
+      },
+    });
+    await save();
+    expect(confirmed).toEqual([HIVE_ID, URI, "saved", "Dune"]);
+    expect((await getUserBook({ ctx, agent, hiveId: HIVE_ID }))?.cid).toBe("saved");
+    const manual = updateBookRecord({
+      ctx,
+      agent,
+      hiveId: HIVE_ID,
+      createOnly: true,
+      updates: { review: "Manual match" },
+    });
+    expect(await manual.catch((error: unknown) => error)).toMatchObject({
+      message: expect.stringContaining("already in your library"),
+    });
   });
 
   async function seedRow(record: BookRecordValue | null, cid: string, columns: object = {}) {

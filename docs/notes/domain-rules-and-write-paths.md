@@ -139,7 +139,9 @@ draft DOM order, Cancel restores the confirmed order, and failed saves keep the 
   backfill, the Jetstream ingester) each kept their own 15-line `c.ref("excluded.…")` list and had
   already drifted (`upsertUserBook` omitted `userDid` and `createdAt`). Lives next to
   `feedActivityIndexedAt` (see `docs/notes/activity-feed.md`) since that expression is the most
-  load-bearing part of the clause.
+  load-bearing part of the clause. Jetstream wraps it with `ingestedUserBookUpsertSet`
+  so an echo of the same revision or an unchanged PDS ownership/progress field cannot
+  undo local ebook ownership or pending sync progress during a review repair.
 - **`buzzUpsertSet`** — four writers, two drifted. The admin backfill's set was four columns, so
   re-indexing an edited buzz left `bookUri`/`bookCid` stale — the strongRef that had already once
   published a stranger's record — and omitted `userDid`, so a backfill couldn't repair a

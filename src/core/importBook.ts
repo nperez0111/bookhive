@@ -1,5 +1,6 @@
 import { BOOK_STATUS, type BookStatus } from "../constants";
 import type { BookIdentifiers } from "../types";
+import type { Book as BookRecord } from "../bsky/lexicon";
 import { displayRatingToStars } from "./rating";
 import type { GoodreadsBook, StorygraphBook, HardcoverBook } from "./csv";
 import { normalizeGoodreadsId } from "../data/bookIdentifiers";
@@ -18,6 +19,8 @@ export function mapGoodreadsStatus(
       return BOOK_STATUS.READING;
     case "to-read":
       return BOOK_STATUS.WANTTOREAD;
+    case "did-not-finish":
+      return BOOK_STATUS.ABANDONED;
     default:
       return book.dateRead ? BOOK_STATUS.FINISHED : BOOK_STATUS.WANTTOREAD;
   }
@@ -37,6 +40,93 @@ export function mapStorygraphStatus(book: Pick<StorygraphBook, "readStatus">): B
 /** Goodreads and StoryGraph both rate 1–5; `user_book.stars` is 1–10. */
 export function normalizeGoodreadsRating(myRating: number): number | undefined {
   return myRating ? displayRatingToStars(myRating) : undefined;
+}
+
+export type ReadingRepair = { status: BookStatus; finishedAt: string | null };
+
+/** Only the four fields a Goodreads export can explicitly replace. */
+export type GoodreadsReplacement = ReadingRepair & { stars: number | null; review: string | null };
+
+export function goodreadsReplacement(book: GoodreadsBook): GoodreadsReplacement | undefined {
+  if (
+    !["read", "currently-reading", "to-read", "did-not-finish"].includes(book.exclusiveShelf) ||
+    !Number.isFinite(book.myRating) ||
+    book.myRating < 0 ||
+    book.myRating > 5 ||
+    (book.myRating > 0 && !normalizeGoodreadsRating(book.myRating)) ||
+    typeof book.myReview !== "string" ||
+    (book.dateRead !== null && !Number.isFinite(book.dateRead?.getTime()))
+  )
+    return;
+  const status = mapGoodreadsStatus(book);
+  return {
+    status,
+    finishedAt:
+      status === BOOK_STATUS.FINISHED && book.dateRead ? book.dateRead.toISOString() : null,
+    stars: normalizeGoodreadsRating(book.myRating) ?? null,
+    review: book.myReview.trim() ? book.myReview : null,
+  };
+}
+
+/** Before 2f9e2e2, Date Added became Date Read. Target only the observed
+ * Central European midnight signature, not arbitrary same-day completions. */
+export function legacyImportMinute(record: BookRecord.Record): string | undefined {
+  if (
+    record.status === BOOK_STATUS.FINISHED &&
+    record.owned &&
+    record.identifiers?.goodreadsId &&
+    record.createdAt.startsWith("2026-") &&
+    Date.parse(record.createdAt) < Date.parse("2026-06-17T20:23:38Z") &&
+    record.finishedAt &&
+    /T2[23]:00:00\.000Z$/.test(record.finishedAt)
+  ) {
+    return record.createdAt.slice(0, 16);
+  }
+  return;
+}
+
+export function legacyGoodreadsRepair(
+  book: GoodreadsBook,
+  record: BookRecord.Record,
+): ReadingRepair | undefined {
+  if (
+    !/^\d+$/.test(book.bookId) ||
+    record.identifiers?.goodreadsId !== book.bookId ||
+    !legacyImportMinute(record) ||
+    !record.finishedAt ||
+    book.ownedCopies !== 0 ||
+    record.startedAt ||
+    record.bookProgress ||
+    record.previousReads?.length ||
+    !Number.isFinite(book.myRating) ||
+    record.stars !== normalizeGoodreadsRating(book.myRating) ||
+    !book.dateAdded
+  ) {
+    return;
+  }
+
+  // CSV dates are parsed in the worker's local time; compare calendar days
+  // independently of the timezone the worker is running in today.
+  const added = Date.UTC(
+    book.dateAdded.getFullYear(),
+    book.dateAdded.getMonth(),
+    book.dateAdded.getDate(),
+  );
+  const offset = added - Date.parse(record.finishedAt);
+  if (offset !== 3_600_000 && offset !== 7_200_000) return;
+  if (book.exclusiveShelf === "to-read" && book.readCount === 0 && book.dateRead === null) {
+    return { status: BOOK_STATUS.WANTTOREAD, finishedAt: null };
+  }
+  if (
+    book.exclusiveShelf === "read" &&
+    book.readCount === 1 &&
+    book.dateRead &&
+    book.dateRead.getTime() !== book.dateAdded.getTime() &&
+    book.dateRead.getTime() < Date.parse(record.createdAt)
+  ) {
+    return { status: BOOK_STATUS.FINISHED, finishedAt: book.dateRead.toISOString() };
+  }
+  return;
 }
 
 export function normalizeStorygraphRating(starRating: number): number | undefined {
@@ -133,7 +223,9 @@ export function buildGoodreadsBookRecord(params: {
     hiveId: hiveBook.id,
     coverImage: hiveBook.cover ?? undefined,
     finishedAt:
-      status === BOOK_STATUS.FINISHED ? (book.dateRead?.toISOString() ?? undefined) : undefined,
+      status === BOOK_STATUS.FINISHED && book.dateRead && Number.isFinite(book.dateRead.getTime())
+        ? book.dateRead.toISOString()
+        : undefined,
     stars: normalizeGoodreadsRating(book.myRating),
     review: book.myReview || undefined,
     owned: book.ownedCopies > 0 ? true : undefined,

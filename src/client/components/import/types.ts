@@ -12,9 +12,13 @@ export type ImportBookSuccess = {
   stars?: number;
   review?: string;
   alreadyExists?: boolean;
+  reviewBackfilled?: boolean;
+  readingRepaired?: boolean;
+  updatedFromGoodreads?: boolean;
 };
 
 export type ImportBookFailure = {
+  hiveId?: string;
   title: string;
   author: string;
   // optional source fields for better matching
@@ -70,6 +74,9 @@ export type UploadStartEvent = ImportEventBase & {
   stageProgress: { current: number; total: number; message: string };
 };
 export type ImportCompleteEvent = ImportEventBase & {
+  reviewsBackfilled?: number;
+  readingsRepaired?: number;
+  updatedFromGoodreads?: number;
   event: "import-complete";
   stageProgress: { current: number; total: number; message: string };
   failedBooks?: ImportBookFailure[];

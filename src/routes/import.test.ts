@@ -11,6 +11,7 @@ if (process.env["BOOKHIVE_IMPORT_STREAM_CHECK"] === "1") {
   class FakeWorker {
     static instances: FakeWorker[] = [];
     static lastSession: ImportRequest["storedSession"];
+    static preferGoodreads?: boolean;
     onmessage?: (event: MessageEvent<ImportWorkerMessage>) => void;
     onerror?: (event: ErrorEvent) => void;
     acknowledged = 0;
@@ -36,6 +37,7 @@ if (process.env["BOOKHIVE_IMPORT_STREAM_CHECK"] === "1") {
         });
       } else {
         FakeWorker.lastSession = message.storedSession;
+        FakeWorker.preferGoodreads = message.preferGoodreads;
         expect(transfer?.[0]).toBe(message.csvData);
         queueMicrotask(() => this.emit({ type: "sse", data: '{"event":"import-start"}' }));
       }
@@ -56,8 +58,9 @@ if (process.env["BOOKHIVE_IMPORT_STREAM_CHECK"] === "1") {
     await next();
   });
   app.route("/import", router);
-  const request = () => {
+  const request = (mode?: string) => {
     const body = new FormData();
+    if (mode) body.append("preferGoodreads", mode);
     body.append("export", new File(["some,csv"], "books.csv"));
     return app.request("/import/goodreads", { method: "POST", body });
   };
@@ -72,6 +75,10 @@ if (process.env["BOOKHIVE_IMPORT_STREAM_CHECK"] === "1") {
     expect(worker.acknowledged).toBe(3);
     expect(worker.terminated).toBe(true);
     expect(getImportAdmissionState().active).toBe(0);
+    expect(FakeWorker.preferGoodreads).toBe(false);
+    expect((await request("yes")).status).toBe(400);
+    await (await request("true")).text();
+    expect(FakeWorker.preferGoodreads).toBe(true);
 
     const form = new FormData();
     form.append("export", new File(["some,csv"], "books.csv"));

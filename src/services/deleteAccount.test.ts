@@ -43,6 +43,7 @@ describe("account deletion", () => {
     fixture = await createTestDb();
     kv = testKv();
     for (const did of [USER, OTHER]) {
+      await kv.setItem(`goodreads_bursts:${did}`, [["uri", "cid"]]);
       await kv.setItem(`sync_pending:${did}`, [
         { hiveId: "bk_test", bookProgress: '{"percent":42}' },
       ]);
@@ -267,6 +268,8 @@ describe("account deletion", () => {
     expect(await Bun.file(path.join(dir, "book.epub")).exists()).toBe(false);
     expect(agent.post).not.toHaveBeenCalled();
     expect(await kv.getItem(`sync_pending:${USER}`)).toBeNull();
+    expect(await kv.getItem(`goodreads_bursts:${USER}`)).toBeNull();
+    expect(await kv.hasItem(`goodreads_bursts:${OTHER}`)).toBe(true);
     expect(await kv.getItem(`sync_pending:${OTHER}`)).toEqual([
       { hiveId: "bk_test", bookProgress: '{"percent":42}' },
     ]);
@@ -323,7 +326,7 @@ describe("account deletion", () => {
     expect(await kv.hasItem(key)).toBe(true);
 
     await deleteAccountData({ agent: agentWith(), db: fixture.db, kv });
-    expect(remove).toHaveBeenCalledTimes(2);
+    expect(remove.mock.calls.filter(([removed]) => removed === key)).toHaveLength(2);
     expect(await kv.hasItem(key)).toBe(false);
     expect(await kv.hasItem(`sync_pending:${OTHER}`)).toBe(true);
   });

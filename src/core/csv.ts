@@ -22,6 +22,13 @@ export function csvHeaderProblem(
     return `This file is not a valid ${source} CSV export. Export your library again and upload the CSV file.`;
   }
   const missing = requiredHeaders.filter((header) => !headers?.includes(header));
+  if (
+    requiredHeaders.some(
+      (header) => headers && headers.indexOf(header) !== headers.lastIndexOf(header),
+    )
+  ) {
+    return `This ${source} CSV contains duplicate columns. Upload a fresh export.`;
+  }
   return missing.length
     ? `This file is not a ${source} CSV export: missing ${missing.join(", ")} columns. Choose the matching import service or upload a fresh export.`
     : null;
@@ -206,41 +213,46 @@ export function getStorygraphCsvParser() {
 }
 
 export function getGoodreadsCsvParser() {
-  const columns = [
-    "bookId",
-    "title",
-    "author",
-    "authorLastFirst",
-    "additionalAuthors",
-    "isbn",
-    "isbn13",
-    "myRating",
-    "averageRating",
-    "publisher",
-    "binding",
-    "numberOfPages",
-    "yearPublished",
-    "originalPublicationYear",
-    "dateRead",
-    "dateAdded",
-    "bookshelves",
-    "bookshelvesWithPositions",
-    "exclusiveShelf",
-    "myReview",
-    "spoiler",
-    "privateNotes",
-    "readCount",
-    "ownedCopies",
-  ];
-  const columnsWithoutAverageRating = columns.filter((column) => column !== "averageRating");
+  // Goodreads removed Average Rating in 2026. Never infer the public review
+  // from its position relative to private notes or other optional columns.
+  const columns = new Map<string, keyof GoodreadsBook>([
+    ["Book Id", "bookId"],
+    ["Title", "title"],
+    ["Author", "author"],
+    ["Author l-f", "authorLastFirst"],
+    ["Additional Authors", "additionalAuthors"],
+    ["ISBN", "isbn"],
+    ["ISBN13", "isbn13"],
+    ["My Rating", "myRating"],
+    ["Average Rating", "averageRating"],
+    ["Publisher", "publisher"],
+    ["Binding", "binding"],
+    ["Number of Pages", "numberOfPages"],
+    ["Year Published", "yearPublished"],
+    ["Original Publication Year", "originalPublicationYear"],
+    ["Date Read", "dateRead"],
+    ["Date Added", "dateAdded"],
+    ["Bookshelves", "bookshelves"],
+    ["Bookshelves with positions", "bookshelvesWithPositions"],
+    ["Exclusive Shelf", "exclusiveShelf"],
+    ["My Review", "myReview"],
+    ["Spoiler", "spoiler"],
+    ["Private Notes", "privateNotes"],
+    ["Read Count", "readCount"],
+    ["Owned Copies", "ownedCopies"],
+  ]);
 
   const parser = parse({
     skip_empty_lines: true,
     trim: true,
-    columns: (headers: string[]) =>
-      headers.includes("Average Rating") ? columns : columnsWithoutAverageRating,
+    bom: true,
+    columns: (headers: string[]) => headers.map((header) => columns.get(header) ?? false),
     cast: (value: string, { column }): any => {
-      if (value.startsWith('="') && value.endsWith('"')) {
+      if (
+        (column === "isbn" || column === "isbn13") &&
+        value.startsWith('="') &&
+        value.endsWith('"')
+      ) {
         value = value.slice(2, -1);
       }
 
@@ -248,17 +260,26 @@ export function getGoodreadsCsvParser() {
         case "bookId":
           return value;
         case "myRating":
+          // A malformed rating must never be treated as an instruction to erase one.
+          if (!/^(?:[0-4](?:\.\d+)?|5(?:\.0+)?)$/.test(value)) return NaN;
+          return Number(value);
         case "numberOfPages":
         case "yearPublished":
         case "originalPublicationYear":
+          return parseInt(value) || 0;
         case "readCount":
         case "ownedCopies":
-          return parseInt(value) || 0;
+          // Unknown is not evidence that a book was never read or owned.
+          return /^\d+$/.test(value) ? Number(value) : NaN;
         case "averageRating":
           return parseFloat(value) || 0;
         case "dateRead":
-        case "dateAdded":
-          return value ? new Date(value) : null;
+        case "dateAdded": {
+          if (!value) return null;
+          // Keep malformed cells distinct from an explicitly empty Date Read.
+          if (!/^\d{4}([/-])\d{2}\1\d{2}$/.test(value)) return new Date(NaN);
+          return parseISO(value.replaceAll("/", "-"));
+        }
         case "additionalAuthors":
         case "bookshelves":
           return value ? value.split(", ").filter(Boolean) : [];
@@ -270,44 +291,35 @@ export function getGoodreadsCsvParser() {
     },
     skip_records_with_error: true,
     skip_records_with_empty_values: false,
-    relax_column_count: true,
+    relax_column_count: false,
     relax_quotes: true,
   });
 
+  // Fail the counting pass before a malformed duplicate can hide a conflict.
+  let malformed = false;
+  parser.on("skip", () => {
+    malformed = true;
+  });
+  function drain(controller: TransformStreamDefaultController<GoodreadsBook>) {
+    let record: GoodreadsBook;
+    while ((record = parser.read() as GoodreadsBook)) {
+      if (!record.title || !record.author) malformed = true;
+      record.averageRating ??= 0;
+      controller.enqueue(record);
+    }
+    if (malformed)
+      throw new Error(
+        "Malformed Goodreads CSV row. Export your library again and upload the original CSV.",
+      );
+  }
   return new TransformStream<Uint8Array, GoodreadsBook>({
     transform(chunk, controller) {
-      try {
-        parser.write(chunk);
-
-        let record: GoodreadsBook;
-        while ((record = parser.read() as GoodreadsBook)) {
-          if (record && record.title && record.author) {
-            record.averageRating ??= 0;
-            controller.enqueue(record);
-          } else {
-            console.warn("Skipping invalid Goodreads record:", record);
-          }
-        }
-      } catch (error) {
-        console.warn("Error processing CSV chunk:", error);
-      }
+      parser.write(chunk);
+      drain(controller);
     },
     flush(controller) {
-      try {
-        parser.end();
-
-        let record: GoodreadsBook;
-        while ((record = parser.read() as GoodreadsBook)) {
-          if (record && record.title && record.author) {
-            record.averageRating ??= 0;
-            controller.enqueue(record);
-          } else {
-            console.warn("Skipping invalid Goodreads record during flush:", record);
-          }
-        }
-      } catch (error) {
-        console.warn("Error during CSV parser flush:", error);
-      }
+      parser.end();
+      drain(controller);
     },
   });
 }

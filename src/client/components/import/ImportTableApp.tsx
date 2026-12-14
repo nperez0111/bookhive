@@ -22,12 +22,11 @@ import type {
 import { Spinner } from "../../../pages/components/icons";
 import { writeBook } from "../bookApi";
 
-const STORAGE_KEY = "bookhive_import_results";
-
 // --- Failed row with manual matching ---
 
 const FailedRow: FC<{
   row: {
+    hiveId?: string;
     title: string;
     author: string;
     isbn10?: string;
@@ -57,6 +56,7 @@ const FailedRow: FC<{
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   // `res.ok` matters here because the empty case has its own UI — without it a 5xx would tell the user "No results" for a search the server never ran.
   const searchOnce = async (q: string): Promise<any[]> => {
@@ -69,6 +69,7 @@ const FailedRow: FC<{
   const search = async () => {
     setLoading(true);
     setFailed(false);
+    setSaveError("");
     try {
       let found = await searchOnce(query);
       // Retry on title alone — an author the catalogue spells differently is
@@ -86,6 +87,7 @@ const FailedRow: FC<{
   const resolveImport = async (hiveId: string) => {
     try {
       const res = await writeBook(hiveId, {
+        createOnly: true,
         title: row.title,
         authors: row.author,
         status: row.status,
@@ -93,7 +95,10 @@ const FailedRow: FC<{
         stars: row.stars,
         review: row.review,
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setSaveError(res.message);
+        return;
+      }
       // The write has landed. This second call only fetches the catalogue's cover and canonical spelling, so its failure must not lose the match.
       let b: any = null;
       try {
@@ -133,6 +138,27 @@ const FailedRow: FC<{
     } catch {}
   };
 
+  if (
+    row.reason === "review_error" ||
+    row.reason === "review_invalid" ||
+    row.reason === "repair_error"
+  ) {
+    return (
+      <div className="border-b border-border px-4 py-3 last:border-b-0">
+        <a className="focus-ring text-sm font-medium underline" href={`/books/${row.hiveId}`}>
+          {row.title}
+        </a>
+        <div className="text-sm text-muted-foreground">
+          {row.reason === "repair_error"
+            ? "Couldn’t correct this book. Check its reading status and review before re-importing."
+            : row.reason === "review_invalid"
+              ? "Review not saved. Check the 15,000-character limit and re-import the CSV."
+              : "Couldn’t save the review. Check the book and re-import the CSV if the review is missing."}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="border-b border-border px-4 py-3 last:border-b-0">
       <div className="flex items-center justify-between gap-3">
@@ -154,6 +180,11 @@ const FailedRow: FC<{
       </div>
       {isOpen && (
         <div className="mt-2 rounded-md border border-border bg-card p-2">
+          {saveError && (
+            <p role="alert" className="p-2 text-sm text-destructive">
+              {saveError}
+            </p>
+          )}
           {loading ? (
             <div className="px-2 py-1 text-sm text-muted-foreground">Searching…</div>
           ) : failed ? (
@@ -434,16 +465,10 @@ export const ImportTableApp: FC = () => {
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) setRows(JSON.parse(raw));
+      // Older versions persisted reviews under a shared, viewer-independent key.
+      localStorage.removeItem("bookhive_import_results");
     } catch {}
   }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
-    } catch {}
-  }, [rows]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -452,9 +477,6 @@ export const ImportTableApp: FC = () => {
       if (!data) return;
       switch (data.event) {
         case "import-start": {
-          try {
-            localStorage.removeItem(STORAGE_KEY);
-          } catch {}
           setRows([]);
           setErrors([]);
           setProgress({
@@ -489,10 +511,26 @@ export const ImportTableApp: FC = () => {
           }));
           if (ev.book) {
             setRows((prev) => {
-              const next = prev.some((r) => r.success && r.hiveId === ev.book.hiveId)
-                ? prev
-                : prev.concat([{ success: true, ...ev.book }]);
-              return next;
+              const matches = (r: ImportRow) => r.success && r.hiveId === ev.book.hiveId;
+              if (!prev.some(matches)) return prev.concat([{ success: true, ...ev.book }]);
+              return ev.book.reviewBackfilled ||
+                ev.book.readingRepaired ||
+                ev.book.updatedFromGoodreads
+                ? prev.map((r) =>
+                    r.success && matches(r)
+                      ? {
+                          ...r,
+                          ...ev.book,
+                          success: true,
+                          alreadyExists: r.alreadyExists,
+                          reviewBackfilled: r.reviewBackfilled || ev.book.reviewBackfilled,
+                          readingRepaired: r.readingRepaired || ev.book.readingRepaired,
+                          updatedFromGoodreads:
+                            r.updatedFromGoodreads || ev.book.updatedFromGoodreads,
+                        }
+                      : r,
+                  )
+                : prev;
             });
           }
           break;
@@ -505,6 +543,7 @@ export const ImportTableApp: FC = () => {
             const exists = prev.some(
               (r) =>
                 !r.success &&
+                r.hiveId === ev.failedBook.hiveId &&
                 normalizeStr(r.title) === newTitle &&
                 normalizeStr((r as any).author) === newAuthor,
             );
@@ -564,12 +603,12 @@ export const ImportTableApp: FC = () => {
     [rows],
   );
 
-  const alreadyCount = (successRows as any[]).filter((r) => r.alreadyExists).length;
+  const alreadyCount = successRows.filter((r) => r.alreadyExists).length;
+  const reviewsAdded = successRows.filter((r) => r.reviewBackfilled).length;
+  const readingsRepaired = successRows.filter((r) => r.readingRepaired).length;
+  const updated = successRows.filter((r) => r.updatedFromGoodreads).length;
 
   const onImportMore = () => {
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {}
     window.location.reload();
   };
 
@@ -615,8 +654,10 @@ export const ImportTableApp: FC = () => {
       {(rows.length > 0 || progress?.stage === "complete") && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="card p-4 text-center">
-            <div className="text-sm text-muted-foreground">Imported</div>
-            <div className="text-2xl font-semibold text-foreground">{successRows.length}</div>
+            <div className="text-sm text-muted-foreground">New books</div>
+            <div className="text-2xl font-semibold text-foreground">
+              {successRows.length - alreadyCount}
+            </div>
           </div>
           <div className="card p-4 text-center">
             <div className="text-sm text-muted-foreground">Failed</div>
@@ -625,6 +666,21 @@ export const ImportTableApp: FC = () => {
           <div className="card p-4 text-center">
             <div className="text-sm text-muted-foreground">Already in library</div>
             <div className="text-2xl font-semibold text-foreground">{alreadyCount}</div>
+            {updated > 0 && (
+              <div className="text-sm tabular-nums text-muted-foreground">
+                Updated from Goodreads: {updated}
+              </div>
+            )}
+            {reviewsAdded > 0 && (
+              <div className="text-sm tabular-nums text-muted-foreground">
+                Reviews added: {reviewsAdded}
+              </div>
+            )}
+            {readingsRepaired > 0 && (
+              <div className="text-sm tabular-nums text-muted-foreground">
+                Reading records corrected: {readingsRepaired}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -640,7 +696,7 @@ export const ImportTableApp: FC = () => {
           <div className="max-h-[400px] overflow-y-auto">
             {failedRows.map((row) => (
               <FailedRow
-                key={`${row.title}-${row.author}`}
+                key={row.hiveId ?? `${row.title}-${row.author}`}
                 row={row}
                 onResolved={(success, failedKey) => {
                   const normalize = (s: string) =>
@@ -658,9 +714,6 @@ export const ImportTableApp: FC = () => {
                         return `${rt}::${ra}` !== failedKeyNorm;
                       })
                       .concat([success as any]);
-                    try {
-                      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-                    } catch {}
                     return next;
                   });
                 }}
@@ -675,7 +728,7 @@ export const ImportTableApp: FC = () => {
         <div className="card overflow-hidden">
           <div className="card-header border-b border-border">
             <span className="font-semibold text-foreground">
-              Successfully imported ({successRows.length})
+              Books in library ({successRows.length})
             </span>
           </div>
           {/* Desktop: table view */}
