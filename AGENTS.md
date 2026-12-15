@@ -139,6 +139,8 @@ login recovery remains nonblocking and logs failures. A completed book mirror pe
 even when its optional PDS backfill fails; errors still propagate after recovery (see the domain notes).
 List ingestion/backfill/re-sync share `bookListUpsertSet`, including ranked
 `itemOrder`; see `docs/notes/domain-rules-and-write-paths.md`.
+Confirmed shelf-item creates preserve a raced ingestion mirror rather than upserting
+an older ACK over it; identity checks and the conflict boundary are in the same notes.
 
 ## Server-Side Pages (`src/pages/`)
 

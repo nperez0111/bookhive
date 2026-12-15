@@ -129,6 +129,13 @@ does not leave the local shelf description, tags or ranked flag stale.
 unspecified fields from the canonical PDS record, not the potentially stale mirror. Jetstream
 list-item ingestion and authenticated shelf re-sync share `bookListItemUpsertSet`; it leaves the original
 owner and `addedAt` untouched on conflict.
+`addBookToList` has a different conflict rule: after confirming the exact requested
+PDS create URI, insert only if that URI is absent. Ingestion can mirror it before
+the write ACK arrives, even with a newer revision; an update-on-conflict would
+roll that revision back. The insert and owner/shelf identity check share a short
+transaction (no network awaits); an unrelated mirror conflict still fails.
+Both form adapters and XRPC share this core. Never retry the remote create to
+repair a local conflict.
 The web controller (`pages/utils/shelfOrdering.ts`) is stringified by `Script`, not a new island;
 its helpers must remain inside its function. Controls initialize hidden, numbers follow the
 draft DOM order, Cancel restores the confirmed order, and failed saves keep the draft editable.

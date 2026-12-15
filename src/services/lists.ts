@@ -1,7 +1,7 @@
 /**
  * List CRUD: PDS writes + local DB mirroring.
- * Every write here returns a discriminated result and never throws — a util
- * that throws an HTTP-shaped exception forces callers to catch and translate it.
+ * Expected refusals return discriminated results; transport and DB exceptions
+ * propagate. The core never throws an HTTP-shaped exception.
  * The adapters map `reason` to their own status codes; the core owns the rules.
  */
 import * as TID from "@atcute/tid";
@@ -320,28 +320,46 @@ export async function addBookToList({
     results: Array<{ $type: string; uri: string; cid: string }>;
   };
   const result = applyData.results[0];
-  if (!result || result.$type !== "com.atproto.repo.applyWrites#createResult") {
+  const expectedUri = `at://${agent.did}/${ids.SocialPopfeedFeedListItem}/${rkey}`;
+  if (
+    !result ||
+    result.$type !== "com.atproto.repo.applyWrites#createResult" ||
+    result.uri !== expectedUri
+  ) {
     return fail("pds_write_failed", "Failed to create list item record");
   }
 
-  await db
-    .insertInto("book_list_item")
-    .values({
-      uri: result.uri,
-      cid: result.cid,
-      userDid: agent.did,
-      listUri,
-      hiveId,
-      description: description ?? null,
-      position: position ?? null,
-      addedAt: now,
-      indexedAt: now,
-      embeddedTitle: null,
-      embeddedAuthor: null,
-      embeddedCoverUrl: null,
-      identifiers: JSON.stringify(identifiers),
-    })
-    .execute();
+  // Ingestion may publish this URI before the PDS ACK arrives. Never replace
+  // that row: it may already contain a newer canonical revision.
+  const mirrored = await db.transaction().execute(async (trx) => {
+    await trx
+      .insertInto("book_list_item")
+      .values({
+        uri: result.uri,
+        cid: result.cid,
+        userDid: agent.did,
+        listUri,
+        hiveId,
+        description: description ?? null,
+        position: position ?? null,
+        addedAt: now,
+        indexedAt: now,
+        embeddedTitle: null,
+        embeddedAuthor: null,
+        embeddedCoverUrl: null,
+        identifiers: JSON.stringify(identifiers),
+      })
+      .onConflict((oc) => oc.column("uri").doNothing())
+      .execute();
+    return trx
+      .selectFrom("book_list_item")
+      .select(["userDid", "listUri"])
+      .where("uri", "=", result.uri)
+      .executeTakeFirst();
+  });
+  if (mirrored?.userDid !== agent.did || mirrored.listUri !== listUri) {
+    return fail("pds_write_failed", "Failed to confirm list item mirror");
+  }
 
   return { ok: true, uri: result.uri, cid: result.cid };
 }
