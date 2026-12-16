@@ -24,6 +24,7 @@ export type ImportBookFailure = {
   // optional source fields for better matching
   isbn10?: string;
   isbn13?: string;
+  owned?: boolean;
   status?: string;
   finishedAt?: string;
   stars?: number;

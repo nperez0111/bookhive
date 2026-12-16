@@ -13,6 +13,7 @@ import {
 } from "../bookActions";
 import type {
   ImportEvent,
+  ImportBookFailure,
   ImportRow,
   BookLoadEvent,
   BookUploadEvent,
@@ -25,18 +26,7 @@ import { writeBook } from "../bookApi";
 // --- Failed row with manual matching ---
 
 const FailedRow: FC<{
-  row: {
-    hiveId?: string;
-    title: string;
-    author: string;
-    isbn10?: string;
-    isbn13?: string;
-    status?: string;
-    finishedAt?: string;
-    stars?: number;
-    review?: string;
-    reason?: string;
-  };
+  row: ImportBookFailure;
   onResolved: (success: Extract<ImportRow, { success: true }>, failedKey: string) => void;
 }> = ({ row, onResolved }) => {
   const getReasonText = (reason?: string): string | null => {
@@ -88,6 +78,7 @@ const FailedRow: FC<{
     try {
       const res = await writeBook(hiveId, {
         createOnly: true,
+        owned: row.owned,
         title: row.title,
         authors: row.author,
         status: row.status,
@@ -139,6 +130,7 @@ const FailedRow: FC<{
   };
 
   if (
+    row.reason === "edition_conflict" ||
     row.reason === "review_error" ||
     row.reason === "review_invalid" ||
     row.reason === "repair_error"
@@ -149,11 +141,13 @@ const FailedRow: FC<{
           {row.title}
         </a>
         <div className="text-sm text-muted-foreground">
-          {row.reason === "repair_error"
-            ? "Couldn’t correct this book. Check its reading status and review before re-importing."
-            : row.reason === "review_invalid"
-              ? "Review not saved. Check the 15,000-character limit and re-import the CSV."
-              : "Couldn’t save the review. Check the book and re-import the CSV if the review is missing."}
+          {row.reason === "edition_conflict"
+            ? "We couldn’t identify a single matching edition. Open the book to check it before making changes."
+            : row.reason === "repair_error"
+              ? "Couldn’t correct this book. Check its reading status and review before re-importing."
+              : row.reason === "review_invalid"
+                ? "Review not saved. Check the 15,000-character limit and re-import the CSV."
+                : "Couldn’t save the review. Check the book and re-import the CSV if the review is missing."}
         </div>
       </div>
     );

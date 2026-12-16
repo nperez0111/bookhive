@@ -1,8 +1,8 @@
 /**
  * Import processing logic — runs in a Bun Worker thread.
  *
- * Design: parse CSV, then process each book sequentially — search, DB lookup,
- * accumulate matched books, flush PDS writes every BATCH_SIZE. Every step emits
+ * Design: bounded concurrent lookups and repairs, CSV-ordered results,
+ * flush PDS writes every BATCH_SIZE. Every step emits
  * SSE progress so the user always sees what's happening.
  */
 import type { SessionClient } from "../../auth/client";
@@ -13,7 +13,6 @@ import {
   getGoodreadsCsvParser,
   getStorygraphCsvParser,
   getHardcoverCsvParser,
-  parseHardcoverRecord,
   type GoodreadsBook,
   type StorygraphBook,
   type HardcoverBook,
@@ -48,9 +47,9 @@ import { normalizeIsbn, normalizeIsbn13 } from "../../data/bookIdentifiers";
 // at the main /metrics endpoint — the main thread tracks import duration and
 // active operations; per-book counts travel via SSE events instead.
 import { searchBooks } from "../../services/searchBooks";
-import { starsToDisplayRating } from "../../core/rating";
 import type { ImportContext } from "./types";
 import { errorMessage } from "../../lib/errors";
+import { Semaphore } from "../../lib/semaphore";
 
 /** Serialize an SSE payload with an auto-stamped ISO timestamp. */
 function sseJSON(payload: Record<string, unknown>): string {
@@ -59,6 +58,7 @@ function sseJSON(payload: Record<string, unknown>): string {
 
 const BATCH_SIZE = 10;
 const SEARCH_CONCURRENCY = 3;
+const REPAIR_CONCURRENCY = 3;
 
 /** Small views over the transferred input: no Blob copy or whole parsed-row array. */
 function csvRows<T>(csvData: ArrayBuffer, parser: () => TransformStream<Uint8Array, T>) {
@@ -99,7 +99,7 @@ type RepairResults = {
 };
 
 /** Flush a batch of matched books to the user's PDS. */
-async function flushBatch({
+async function flushBatch<TBook>({
   batch,
   ctx,
   agent,
@@ -111,7 +111,7 @@ async function flushBatch({
   uploadedBooks,
   unmatchedBooks,
   totalBooks,
-  makeFallbackBook,
+  batchRows,
 }: {
   batch: Map<HiveId, BookUpdate>;
   ctx: ImportContext;
@@ -122,9 +122,9 @@ async function flushBatch({
   id: { value: number };
   matchedBooks: { value: number };
   uploadedBooks: { value: number };
-  unmatchedBooks: Array<{ book: any; reason: string }>;
+  unmatchedBooks: Array<{ book: TBook; reason: string }>;
   totalBooks: number;
-  makeFallbackBook: (bookUpdate: BookUpdate) => any;
+  batchRows: Map<HiveId, TBook>;
 }): Promise<void> {
   if (batch.size === 0) return;
 
@@ -149,34 +149,38 @@ async function flushBatch({
     confirmed.add(hiveId);
   };
   const creates = new Map<HiveId, BookUpdate>();
-  for (const [hiveId, book] of batch) {
+  // Each key occurs once per batch. Keep the CID check per record; emit results
+  // in input order only after all of these independent writes have settled.
+  const slots = new Semaphore(REPAIR_CONCURRENCY);
+  const save = async ([hiveId, book]: [HiveId, BookUpdate]) => {
     const existing = bookRecords.byHiveId.get(hiveId);
     if (!existing) {
       creates.set(hiveId, book);
-      continue;
+      return;
     }
-    // Keep existing records out of the full-row individual fallback, too.
     let reviewBackfilled = false;
     let readingRepaired = false;
     let updatedFromGoodreads = false;
     if (repairs && (book.replacement || book.review?.trim() || book.readingRepair)) {
       const failure = { hiveId, title: existing.value.title, author: existing.value.authors };
       try {
-        const outcome = await repairImportBook(
-          ctx,
-          agent,
-          existing,
-          book.review,
-          book.readingRepair,
-          book.edition,
-          book.replacement,
+        const outcome = await slots.run(() =>
+          repairImportBook(
+            ctx,
+            agent,
+            existing,
+            book.review,
+            book.readingRepair,
+            book.edition,
+            book.replacement,
+          ),
         );
         if (outcome === "invalid") {
           repairs.failures.set(hiveId, {
             ...failure,
             reason: book.replacement || book.readingRepair ? "repair_error" : "review_invalid",
           });
-          continue;
+          return;
         }
         if (outcome) {
           updatedFromGoodreads = !!book.replacement;
@@ -193,7 +197,7 @@ async function flushBatch({
           ...failure,
           reason: book.replacement || book.readingRepair ? "repair_error" : "review_error",
         });
-        continue;
+        return;
       }
     }
     batch.set(hiveId, {
@@ -205,7 +209,8 @@ async function flushBatch({
       updatedFromGoodreads,
     });
     confirmed.add(hiveId);
-  }
+  };
+  await Promise.all([...batch].map(save));
   try {
     if (creates.size) {
       await updateBookRecords({
@@ -246,7 +251,7 @@ async function flushBatch({
           error: errorMessage(individualError),
           hiveId,
         });
-        unmatchedBooks.push({ book: makeFallbackBook(bookUpdate), reason: "update_error" });
+        unmatchedBooks.push({ book: batchRows.get(hiveId)!, reason: "update_error" });
       }
     }
     if (individualFailures > 0) {
@@ -345,8 +350,6 @@ type CsvImportSource<TBook> = {
     hiveBook: { id: string; title: string; cover: string | null };
     existingHiveIds: Set<string>;
   }) => BookUpdate;
-  /** Synthesises a source row from a book we failed to match, for the retry list. */
-  makeFallbackBook: (bu: BookUpdate) => TBook;
   /** The per-book payload the client renders in the "couldn't match these" table. */
   toDetails: (entry: { book: TBook; reason: string }) => Record<string, unknown>;
 };
@@ -423,6 +426,8 @@ async function processCsvImport<TBook>({
 
   // Phase 2: search in groups of SEARCH_CONCURRENCY, process results in order.
   let currentBatch = new Map<HiveId, BookUpdate>();
+  // Keep the original rows for manual retries, separate from the PDS payload.
+  const batchRows = new Map<HiveId, TBook>();
 
   const rows = csvRows(csvData, source.parser).getReader();
   try {
@@ -444,11 +449,19 @@ async function processCsvImport<TBook>({
             .select(["id", "title", "cover", "identifiers", "source", "sourceId"])
             .where("hive_book.rawTitle", "=", source.title(book))
             .where("authors", "=", source.author(book))
-            .limit(source.goodreadsId ? 2 : 1)
+            .limit(source.goodreadsId ? 3 : 1)
             .execute();
           const edition = source.goodreadsId?.(book);
           const first = exact[0];
           if (!source.goodreadsId) return first;
+          // A catalogue row can represent another edition of the same work.
+          // Prefer the reader's own edition on an exact title + author match.
+          // Three or more hits mean the candidate list may have been truncated.
+          if (edition && exact.length < 3) {
+            const personalId = bookRecords.byGoodreadsId.get(edition);
+            const personal = exact.find(({ id }) => id === personalId);
+            if (personal) return { ...personal, personal: true };
+          }
           if (first && exact.length > 1) return { ...first, ambiguous: true };
           if (!edition || !/^\d+$/.test(edition)) return first;
 
@@ -524,20 +537,33 @@ async function processCsvImport<TBook>({
           hiveBook.source?.toLowerCase() === "goodreads" ? hiveBook.sourceId : undefined;
         const pdsEdition = existing?.value.identifiers?.goodreadsId;
         // All Goodreads writes, including identifier changes, require one identity.
-        const knownEditions = new Set([edition, catalogueEdition, pdsEdition].filter(Boolean));
+        const personal = "personal" in hiveBook;
+        const knownEditions = new Set(
+          [edition, personal ? undefined : catalogueEdition, pdsEdition].filter(Boolean),
+        );
         const replacement = source.replacement?.(book);
+        const personalId = edition ? bookRecords.byGoodreadsId.get(edition) : undefined;
+        const conflict =
+          "ambiguous" in hiveBook ||
+          (personalId !== undefined && personalId !== hiveId) ||
+          existing?.ambiguous ||
+          editions.get(identity(book)) === null ||
+          knownEditions.size > 1 ||
+          (source.replacement && edition && duplicateEditions.has(edition));
         if (
           repairs &&
-          ("ambiguous" in hiveBook ||
-            existing?.ambiguous ||
+          (conflict ||
             bookRecords.invalidHiveIds.has(hiveId) ||
-            editions.get(identity(book)) === null ||
-            knownEditions.size > 1 ||
-            (source.replacement && (!edition || duplicateEditions.has(edition) || !replacement)) ||
+            (source.replacement && (!edition || !replacement)) ||
             (edition && !/^\d+$/.test(edition)))
         ) {
           matchedBooks.value++;
-          repairs.failures.set(hiveId, { hiveId, title, author, reason: "repair_error" });
+          repairs.failures.set(hiveId, {
+            hiveId,
+            title,
+            author,
+            reason: conflict ? "edition_conflict" : "repair_error",
+          });
           continue;
         }
 
@@ -549,7 +575,7 @@ async function processCsvImport<TBook>({
           existingIdentifiers,
           hiveBook.id,
         );
-        if (changed) {
+        if (changed && !personal) {
           await persistMergedIdentifiers(ctx, hiveBook.id as HiveId, newIdentifiers);
         }
 
@@ -566,6 +592,10 @@ async function processCsvImport<TBook>({
         }
         const prior = currentBatch.get(hiveId);
         if (repairs && prior?.review?.trim()) update.review = prior.review;
+        batchRows.set(
+          hiveId,
+          repairs && prior?.review?.trim() ? { ...book, myReview: prior.review } : book,
+        );
         currentBatch.set(hiveId, update);
 
         if (currentBatch.size >= BATCH_SIZE) {
@@ -581,9 +611,10 @@ async function processCsvImport<TBook>({
             uploadedBooks,
             unmatchedBooks,
             totalBooks,
-            makeFallbackBook: source.makeFallbackBook,
+            batchRows,
           });
           currentBatch = new Map();
+          batchRows.clear();
         }
       }
     }
@@ -603,7 +634,7 @@ async function processCsvImport<TBook>({
     uploadedBooks,
     unmatchedBooks,
     totalBooks,
-    makeFallbackBook: source.makeFallbackBook,
+    batchRows,
   });
 
   const failures = deduplicateUnmatchedWithDetails(
@@ -691,39 +722,13 @@ const goodreadsSource: CsvImportSource<GoodreadsBook> = {
     }),
   buildRecord: ({ book, hiveBook, existingHiveIds }) =>
     buildGoodreadsBookRecord({ book, hiveBook, existingHiveIds }),
-  makeFallbackBook: (bu) =>
-    ({
-      bookId: "",
-      title: bu.title || "Unknown",
-      author: bu.authors || "Unknown",
-      authorLastFirst: "",
-      additionalAuthors: [],
-      isbn: "",
-      isbn13: "",
-      myRating: starsToDisplayRating(bu.stars) ?? 0,
-      averageRating: 0,
-      publisher: "",
-      binding: "",
-      numberOfPages: 0,
-      yearPublished: 0,
-      originalPublicationYear: 0,
-      dateRead: bu.finishedAt ? new Date(bu.finishedAt) : null,
-      dateAdded: new Date(),
-      bookshelves: [],
-      bookshelvesWithPositions: "",
-      exclusiveShelf: "",
-      myReview: bu.review || "",
-      spoiler: false,
-      privateNotes: "",
-      readCount: 0,
-      ownedCopies: 0,
-    }) as GoodreadsBook,
   toDetails: (b) => ({
     title: b.book.title,
     author: b.book.author,
     isbn10: normalizeIsbn(b.book.isbn) ?? undefined,
     isbn13: normalizeIsbn13(b.book.isbn13) ?? undefined,
     stars: normalizeGoodreadsRating(b.book.myRating),
+    owned: b.book.ownedCopies > 0,
     review: b.book.myReview || undefined,
     finishedAt:
       b.book.dateRead && Number.isFinite(b.book.dateRead.getTime())
@@ -744,32 +749,6 @@ const storygraphSource: CsvImportSource<StorygraphBook> = {
     mergeStorygraphIdentifiers({ isbn: book.isbn, existingIdentifiers, hiveBookId }),
   buildRecord: ({ book, hiveBook, existingHiveIds }) =>
     buildStorygraphBookRecord({ book, hiveBook, existingHiveIds }),
-  makeFallbackBook: (bu) =>
-    ({
-      title: bu.title || "Unknown",
-      authors: bu.authors || "Unknown",
-      contributors: "",
-      isbn: "",
-      format: "",
-      readStatus: "",
-      dateAdded: null,
-      lastDateRead: bu.finishedAt ? new Date(bu.finishedAt) : null,
-      datesRead: "",
-      readCount: 0,
-      moods: "",
-      pace: "",
-      characterOrPlot: "",
-      strongCharacterDevelopment: "",
-      loveableCharacters: "",
-      diverseCharacters: "",
-      flawedCharacters: "",
-      starRating: starsToDisplayRating(bu.stars) ?? 0,
-      review: bu.review || "",
-      contentWarnings: "",
-      contentWarningDescription: "",
-      tags: "",
-      owned: false,
-    }) as StorygraphBook,
   // StoryGraph ships one `isbn` column that may hold either width.
   toDetails: (b) => ({
     title: b.book.title,
@@ -794,17 +773,6 @@ const hardcoverSource: CsvImportSource<HardcoverBook> = {
     mergeHardcoverIdentifiers({ book, existingIdentifiers, hiveBookId }),
   buildRecord: ({ book, hiveBook, existingHiveIds }) =>
     buildHardcoverBookRecord({ book, hiveBook, existingHiveIds }),
-  makeFallbackBook: (bu) =>
-    parseHardcoverRecord({
-      Author: bu.authors || "Unknown",
-      "Date Added": bu.createdAt ?? "",
-      "Date Started": bu.startedAt ?? "",
-      "Date Finished": bu.finishedAt ?? "",
-      Rating: `${starsToDisplayRating(bu.stars) ?? 0}`,
-      Review: bu.review || "",
-      Status: bu.status || "",
-      Title: bu.title || "Unknown",
-    }),
   toDetails: (b) => ({
     title: b.book.title,
     author: b.book.author,

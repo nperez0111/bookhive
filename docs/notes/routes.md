@@ -56,19 +56,26 @@ CSV processing counts in a first pass, then processes bounded row groups; its un
 is still complete. All three importers check the existing exact raw-title/author catalogue match
 before searching externally, and recheck after a miss is searched. Goodreads also accepts
 a unique numeric `Goodreads` sourceId with an exact indexed author when titles change;
-the mutable `book_id_map` is not proof of edition identity. Conflicting CSV editions for
+the mutable `book_id_map` is not proof of edition identity. On an exact title and author
+match, a single matching edition in the reader's PDS takes priority over shared catalogue
+IDs without changing them. Three or more exact catalogue matches are ambiguous (bounded lookup),
+as are multiple personal records for an edition, even across different titles.
+Conflicting CSV editions for
 one title/author, conflicting catalogue or PDS edition IDs and ambiguous matches are
 reported before changing identifiers. A missing ID alone doesn't preclude a unique
 title/author review match. Search
 results alone never establish a match. Searches remain bounded to three rows and results/events
-are consumed in CSV order; failures are observed immediately even behind SSE backpressure.
+are consumed in CSV order; up to three independent CID-checked repairs run at once per
+batch. Failures are observed immediately even behind SSE backpressure.
 This avoids spending the five-minute job budget on searches for books already in the catalogue;
 it does not make the job resumable or remove its total deadline. Previously confirmed ten-book
 batches remain saved after interruption, so a timeout can leave a partially imported library.
+Manual retries use the original CSV row for status and other details, never a reconstructed shelf.
 Goodreads columns are mapped by header: removing Average Rating shifted My Review into
 Exclusive Shelf and Date Added into Date Read in the original positional parser.
 Malformed row widths or missing titles/authors abort the counting pass before any writes.
-Goodreads ratings can be decimal; convert once to the nearest half star. `did-not-finish`
+New Goodreads books (including manual matches) are owned only for a positive Owned Copies
+count. Existing ownership is preserved. Goodreads ratings can be decimal; convert once to the nearest half star. `did-not-finish`
 maps to Abandoned. The web-only checkbox “Use my Goodreads version” sends the optional
 multipart field `preferGoodreads=true` to `/import/goodreads` for one upload. This mode
 requires all four export columns and replaces status, finish date, rating and review on

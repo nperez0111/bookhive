@@ -373,7 +373,7 @@ describe("importBook utilities", () => {
       expect(result.status).toBe("buzz.bookhive.defs#wantToRead");
       expect(result.finishedAt).toBeUndefined();
       expect(result.stars).toBeUndefined();
-      expect(result.owned).toBeUndefined();
+      expect(result.owned).toBe(false);
       expect(result.review).toBeUndefined(); // empty string → undefined
     });
 

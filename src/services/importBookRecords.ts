@@ -17,6 +17,8 @@ type ExistingBook = { uri: string; cid: string; value: BookRecord.Record; ambigu
 export async function getImportBookRecords({ agent }: { agent: SessionClient }) {
   const books = new Map<string, BookRecord.Record>();
   const byHiveId = new Map<string, ExistingBook>();
+  // A renamed title can leave the same edition under two different HiveIds.
+  const byGoodreadsId = new Map<string, string | null>();
   const invalidHiveIds = new Set<string>();
   let cursor: string | undefined;
   const seenCursors = new Set<string>();
@@ -43,6 +45,9 @@ export async function getImportBookRecords({ agent }: { agent: SessionClient }) 
       }
       const rkey = record.uri.slice(record.uri.lastIndexOf("/") + 1);
       books.set(rkey, book.value);
+      const edition = book.value.identifiers?.goodreadsId;
+      if (edition)
+        byGoodreadsId.set(edition, byGoodreadsId.has(edition) ? null : book.value.hiveId);
       // Match the batch writer's first-rkey choice for duplicate HiveIds.
       const previous = byHiveId.get(book.value.hiveId);
       if (previous) previous.ambiguous = true;
@@ -60,7 +65,7 @@ export async function getImportBookRecords({ agent }: { agent: SessionClient }) 
     const existing = byHiveId.get(hiveId);
     if (existing) existing.ambiguous = true;
   }
-  return { books, byHiveId, invalidHiveIds };
+  return { books, byHiveId, byGoodreadsId, invalidHiveIds };
 }
 
 /** Snapshot exact qualifying revisions before the first write. A partial repair

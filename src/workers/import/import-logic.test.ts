@@ -6,7 +6,7 @@ import { ingestedUserBookUpsertSet, migrateToLatest, type DatabaseSchema } from 
 import type { ImportContext } from "./types";
 import type { SessionClient } from "../../auth/client";
 import { HARDCOVER_CSV } from "./__fixtures__/hardcover-csv";
-import { FINISHED, WANTTOREAD } from "../../constants";
+import { FINISHED, READING, WANTTOREAD } from "../../constants";
 
 // Mock getUserRepoRecords to avoid needing valid CAR data from a real PDS
 const mockGetUserRepoRecords = mock(async () => ({
@@ -160,6 +160,62 @@ function createMockCtx(db: Kysely<DatabaseSchema>): ImportContext {
 // --- Tests ---
 
 describe("confirmed CSV saves", () => {
+  it("uses the reader's exact editions, keeping catalogue IDs intact and saves bounded", async () => {
+    const { db, sqlite } = await createTestDb();
+    try {
+      const did = "did:plc:test123";
+      const rows = ["Book Id,Title,Author,My Review"];
+      const records = Array.from({ length: 10 }, (_, i) => {
+        const title = `Book ${i}`;
+        const hiveId = `bk_mine${i}`;
+        seedHiveBook(sqlite, hiveId, title, "Writer");
+        if (i === 0) seedHiveBook(sqlite, "bk_alternative", title, "Writer");
+        rows.push(`${i + 1},${title},Writer,Review`);
+        return {
+          uri: `at://${did}/buzz.bookhive.book/${hiveId}`,
+          cid: "old",
+          value: {
+            $type: "buzz.bookhive.book",
+            hiveId,
+            title,
+            authors: "Writer",
+            createdAt: "2026-10-12T00:00:00.000Z",
+            identifiers: { hiveId, goodreadsId: String(i + 1) },
+          },
+        };
+      });
+      sqlite.exec("UPDATE hive_book SET source='Goodreads',sourceId='9999'");
+      let active = 0,
+        peak = 0;
+      const uploads: string[] = [];
+      await processGoodreadsImport({
+        ctx: createMockCtx(db),
+        agent: {
+          did,
+          get: async () => ({ ok: true, data: { records } }),
+          post: async (_method: string, { input }: any) => {
+            peak = Math.max(peak, ++active);
+            await Bun.sleep(input.rkey === "bk_mine0" ? 10 : 1);
+            active--;
+            return {
+              ok: true,
+              data: { uri: `at://${did}/buzz.bookhive.book/${input.rkey}`, cid: "saved" },
+            };
+          },
+        } as unknown as SessionClient,
+        csvData: new TextEncoder().encode(rows.join("\n")).buffer,
+        onSSE: (data) => {
+          const event = JSON.parse(data);
+          if (event.book?.reviewBackfilled) uploads.push(event.book.hiveId);
+        },
+      });
+      expect(peak).toBe(3);
+      expect(uploads).toEqual(records.map((r) => r.value.hiveId));
+      expect(await db.selectFrom("book_id_map").selectAll().execute()).toEqual([]);
+    } finally {
+      await db.destroy();
+    }
+  });
   it("only replaces Goodreads fields by explicit request, without retrying a concurrent edit", async () => {
     const { db, sqlite } = await createTestDb();
     try {
@@ -174,6 +230,8 @@ describe("confirmed CSV saves", () => {
         "custom",
         "badDate",
         "beforeStart",
+        "sameEdition",
+        "renamed",
       ].map((title, i) => {
         const hiveId = `bk_${title}`;
         seedHiveBook(sqlite, hiveId, title, "Author");
@@ -196,6 +254,7 @@ describe("confirmed CSV saves", () => {
           },
         };
       });
+      records[9]!.value.identifiers.goodreadsId = "9";
       const writes: any[] = [];
       const agent = {
         did,
@@ -220,6 +279,7 @@ describe("confirmed CSV saves", () => {
         "6,custom,Author,,paused,0,",
         "7,badDate,Author,2026/02/30,read,0,",
         "8,beforeStart,Author,2024/01/01,read,5,New",
+        "9,sameEdition,Author,,to-read,0,",
       ].join("\n");
       const run = async (preferGoodreads: boolean, text = csv) => {
         const events: any[] = [];
@@ -241,6 +301,9 @@ describe("confirmed CSV saves", () => {
       await run(false);
       expect(writes).toHaveLength(0);
       const result = await run(true);
+      expect(result.failedBookDetails).toContainEqual(
+        expect.objectContaining({ title: "sameEdition", reason: "edition_conflict" }),
+      );
       expect(result.updatedFromGoodreads).toBe(2);
       expect(writes.map((w) => w.rkey)).toEqual(["replace", "clear", "changed"]);
       expect(writes[0]).toMatchObject({
@@ -353,7 +416,7 @@ describe("confirmed CSV saves", () => {
       expect(post).not.toHaveBeenCalled();
       expect(events.at(-1).failedBookDetails).toHaveLength(5);
       expect(
-        events.at(-1).failedBookDetails.every((row: any) => row.reason === "repair_error"),
+        events.at(-1).failedBookDetails.every((row: any) => row.reason === "edition_conflict"),
       ).toBe(true);
       expect(await db.selectFrom("book_id_map").selectAll().execute()).toEqual([]);
     } finally {
@@ -794,7 +857,9 @@ describe("confirmed CSV saves", () => {
         seedHiveBook(sqlite, "bk_confirmed", "Europe in Autumn", "Dave Hutchinson");
         const events: any[] = [];
         await processGoodreadsImport({
-          csvData: new TextEncoder().encode(GOODREADS_CSV).buffer as ArrayBuffer,
+          csvData: new TextEncoder().encode(
+            GOODREADS_CSV.replace(",to-read,,,,0,0", ",currently-reading,,,,0,0"),
+          ).buffer as ArrayBuffer,
           ctx: createMockCtx(db),
           agent: createMockAgent(),
           onSSE: (data) => {
@@ -815,6 +880,8 @@ describe("confirmed CSV saves", () => {
           `Import complete! Successfully imported ${allFail ? 0 : 1} books (${allFail ? 2 : 1} failed)`,
         );
         expect(complete.failedBooks).toHaveLength(allFail ? 2 : 1);
+        if (allFail)
+          expect(complete.failedBookDetails[1]).toMatchObject({ status: READING, owned: false });
         expect(
           complete.failedBookDetails.every((entry: any) => entry.reason === "update_error"),
         ).toBe(true);

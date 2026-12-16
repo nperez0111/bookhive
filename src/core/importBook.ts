@@ -228,7 +228,8 @@ export function buildGoodreadsBookRecord(params: {
         : undefined,
     stars: normalizeGoodreadsRating(book.myRating),
     review: book.myReview || undefined,
-    owned: book.ownedCopies > 0 ? true : undefined,
+    // Interactive adds default to owned. A Goodreads shelf isn't proof of ownership.
+    owned: book.ownedCopies > 0,
     alreadyExists: existingHiveIds.has(hiveBook.id),
   };
 }
