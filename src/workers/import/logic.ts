@@ -95,7 +95,21 @@ type RepairResults = {
   updated: number;
   reviews: number;
   readings: number;
-  failures: Map<string, { hiveId: string; title: string; author: string; reason: string }>;
+  failures: Map<
+    string,
+    {
+      hiveId: string;
+      title: string;
+      author: string;
+      reason: string;
+      rowNumber?: number;
+      review?: string;
+      reviewCid?: string;
+      targetTitle?: string;
+      targetAuthors?: string;
+      edition?: string;
+    }
+  >;
 };
 
 /** Flush a batch of matched books to the user's PDS. */
@@ -146,6 +160,8 @@ async function flushBatch<TBook>({
     if (!uri || !cid || value.hiveId !== hiveId) throw new Error("Missing import confirmation");
     bookRecords.books.set(uri.slice(uri.lastIndexOf("/") + 1), value);
     bookRecords.byHiveId.set(value.hiveId, { uri, cid, value });
+    const edition = value.identifiers?.goodreadsId;
+    if (edition) bookRecords.byGoodreadsId.set(edition, hiveId);
     confirmed.add(hiveId);
   };
   const creates = new Map<HiveId, BookUpdate>();
@@ -165,15 +181,12 @@ async function flushBatch<TBook>({
       const failure = { hiveId, title: existing.value.title, author: existing.value.authors };
       try {
         const outcome = await slots.run(() =>
-          repairImportBook(
-            ctx,
-            agent,
-            existing,
-            book.review,
-            book.readingRepair,
-            book.edition,
-            book.replacement,
-          ),
+          repairImportBook(ctx, agent, existing, {
+            review: book.review,
+            reading: book.readingRepair,
+            edition: book.edition,
+            replacement: book.replacement,
+          }),
         );
         if (outcome === "invalid") {
           repairs.failures.set(hiveId, {
@@ -558,7 +571,24 @@ async function processCsvImport<TBook>({
             (edition && !/^\d+$/.test(edition)))
         ) {
           matchedBooks.value++;
-          repairs.failures.set(hiveId, {
+          const review = source.buildRecord({ book, hiveBook, existingHiveIds }).review;
+          const rowNumber = i + j + 1;
+          repairs.failures.set(`row:${rowNumber}`, {
+            rowNumber,
+            edition,
+            ...(conflict &&
+            existing &&
+            !existing.ambiguous &&
+            !existing.value.review?.trim() &&
+            review?.trim() &&
+            !bookRecords.invalidHiveIds.has(hiveId)
+              ? {
+                  review,
+                  reviewCid: existing.cid,
+                  targetTitle: existing.value.title,
+                  targetAuthors: existing.value.authors,
+                }
+              : {}),
             hiveId,
             title,
             author,
@@ -567,19 +597,16 @@ async function processCsvImport<TBook>({
           continue;
         }
 
-        const existingIdentifiers: BookIdentifiers = hiveBook.identifiers
-          ? JSON.parse(hiveBook.identifiers)
-          : {};
-        const { identifiers: newIdentifiers, changed } = source.mergeIdentifiers(
-          book,
-          existingIdentifiers,
-          hiveBook.id,
-        );
-        if (changed && !personal) {
-          await persistMergedIdentifiers(ctx, hiveBook.id as HiveId, newIdentifiers);
-        }
-
         const update: BookUpdate = source.buildRecord({ book, hiveBook, existingHiveIds });
+        if (source.goodreadsId) {
+          // Carry only the CSV edition's identifiers through batch and fallback.
+          if (!existing && edition)
+            update.identifiers = source.mergeIdentifiers(book, {}, hiveId).identifiers;
+        } else {
+          const previous = hiveBook.identifiers ? JSON.parse(hiveBook.identifiers) : {};
+          const { identifiers, changed } = source.mergeIdentifiers(book, previous, hiveId);
+          if (changed) await persistMergedIdentifiers(ctx, hiveId, identifiers);
+        }
         update.edition = edition || catalogueEdition || pdsEdition;
         if (existing) update.replacement = replacement;
         if (
@@ -649,6 +676,16 @@ async function processCsvImport<TBook>({
     failures.failedBookDetails.push(failure);
   }
   const failed = failures.failedBooks.length;
+  const conflicts = failures.failedBookDetails.filter(
+    (row) => row["reason"] === "edition_conflict",
+  ).length;
+  const misses = failures.failedBookDetails.filter((row) => row["reason"] === "no_match").length;
+  const errors = failed - conflicts - misses;
+  ctx.addWideEventContext({
+    import_edition_conflicts: conflicts,
+    import_unmatched: misses,
+    import_errors: errors,
+  });
   await onSSE(
     sseJSON({
       event: "import-complete",
@@ -659,7 +696,7 @@ async function processCsvImport<TBook>({
       stageProgress: {
         current: matchedBooks.value,
         total: totalBooks,
-        message: `Import complete! Successfully imported ${uploadedBooks.value} books${repairs?.updated ? ` · Updated from Goodreads: ${repairs.updated}` : ""}${repairs?.reviews ? ` · Reviews added: ${repairs.reviews}` : ""}${repairs?.readings ? ` · Reading records corrected: ${repairs.readings}` : ""}${failed ? ` (${failed} failed)` : ""}`,
+        message: `Import complete! Successfully imported ${uploadedBooks.value} books${repairs?.updated ? ` · Updated from Goodreads: ${repairs.updated}` : ""}${repairs?.reviews ? ` · Reviews added: ${repairs.reviews}` : ""}${repairs?.readings ? ` · Reading records corrected: ${repairs.readings}` : ""}${conflicts ? ` · Check edition: ${conflicts}` : ""}${misses ? ` · No match: ${misses}` : ""}${errors ? ` (${errors} failed)` : ""}`,
       },
       ...failures,
       id: id.value++,
@@ -715,8 +752,8 @@ const goodreadsSource: CsvImportSource<GoodreadsBook> = {
   mergeIdentifiers: (book, existingIdentifiers, hiveBookId) =>
     mergeGoodreadsIdentifiers({
       bookId: book.bookId,
-      isbn: book.isbn,
-      isbn13: book.isbn13,
+      isbn: normalizeIsbn(book.isbn) ?? "",
+      isbn13: normalizeIsbn13(book.isbn13) ?? "",
       existingIdentifiers,
       hiveBookId,
     }),

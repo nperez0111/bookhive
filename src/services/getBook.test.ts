@@ -19,6 +19,10 @@ import { LABEL, userBookFollowUpTotal } from "../metrics";
 import { enqueuePdsWrite } from "../data/syncWriteQueue";
 import { bridgeProgressToUserBook } from "../data/syncBridge";
 import { drainSyncWrites } from "./syncWriteDrain";
+import { Hono } from "hono";
+import type { AppEnv } from "../context";
+import api from "../routes/api";
+import { testContext } from "../test/db";
 
 const DID = "did:plc:testuser";
 const HIVE_ID = "bk_dune" as HiveId;
@@ -146,6 +150,87 @@ describe("updateBookRecord", () => {
 
   afterEach(async () => {
     await db.destroy();
+  });
+
+  it("keeps the imported edition through a batch create and a later rating edit", async () => {
+    await db
+      .insertInto("book_id_map")
+      .values({
+        hiveId: HIVE_ID,
+        goodreadsId: "123",
+        isbn: null,
+        isbn13: null,
+        updatedAt: new Date().toISOString(),
+      })
+      .execute();
+    const { agent, pds } = fakePds();
+    const post = agent.post;
+    agent.post = async () => ({
+      ok: true,
+      data: {
+        results: [
+          { $type: "com.atproto.repo.applyWrites#createResult", uri: URI, cid: "original" },
+        ],
+      },
+    });
+    const identifiers = { hiveId: HIVE_ID, goodreadsId: "456" };
+    await updateBookRecords({
+      ctx,
+      agent,
+      updates: new Map([[HIVE_ID, { title: "Dune", authors: "Frank Herbert", identifiers }]]),
+      bookRecords: Promise.resolve({ books: new Map() }),
+      onConfirmed: (_id, _uri, cid, value) => {
+        pds.record = { value, cid };
+      },
+    });
+    expect(pds.record?.value.identifiers).toEqual(identifiers);
+    agent.post = post;
+    const result = await updateBookRecord({ ctx, agent, hiveId: HIVE_ID, updates: { stars: 9 } });
+    expect(result.book.identifiers).toEqual(identifiers);
+    await result.followUp;
+  });
+
+  it("adds only a confirmed review, rejecting stale revisions and filled reviews", async () => {
+    const { agent, pds } = fakePds();
+    const created = await updateBookRecord({
+      ctx,
+      agent,
+      hiveId: HIVE_ID,
+      updates: { stars: 7, owned: false },
+    });
+    await created.followUp;
+    const original = pds.record!;
+    const app = new Hono<AppEnv>();
+    app.use(async (c, next) => {
+      c.set("ctx", testContext({ db, kv: ctx.kv, getSessionAgent: async () => agent }));
+      await next();
+    });
+    app.route("/", api);
+    const send = (reviewOnlyCid: string) =>
+      app.request("/update-book", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          hiveId: HIVE_ID,
+          reviewOnlyCid,
+          review: "CSV review",
+          stars: 10,
+          owned: true,
+        }),
+      });
+    expect((await send("stale")).status).toBe(400);
+    const post = agent.post;
+    let attempts = 0;
+    agent.post = async () => {
+      attempts++;
+      return { ok: false, data: { error: "InvalidSwap" } };
+    };
+    expect((await send(original.cid)).status).toBe(400);
+    expect(attempts).toBe(1);
+    agent.post = post;
+    expect((await send(original.cid)).status).toBe(200);
+    expect(pds.record?.value).toEqual({ ...original.value, review: "CSV review" });
+    expect((await send(pds.record!.cid)).status).toBe(400);
   });
 
   it("publishes batch revisions only with a complete PDS acknowledgement", async () => {

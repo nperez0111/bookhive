@@ -150,7 +150,11 @@ function buildBookRecord({
           : originalBook?.bookProgress,
     // Default to owned when first adding a book to library
     owned: updates.owned ?? originalBook?.owned ?? true,
-    identifiers: Object.keys(identifiers).length > 0 ? identifiers : originalBook?.identifiers,
+    // The shared lookup can describe a different edition of the same work.
+    identifiers:
+      originalBook?.identifiers ??
+      updates.identifiers ??
+      (Object.keys(identifiers).length > 0 ? identifiers : undefined),
     hiveBookUri: hiveBookUri ?? originalBook?.hiveBookUri,
     // The transition owns the re-read rotation (archiving old dates on a
     // re-read); an explicit payload still wins.

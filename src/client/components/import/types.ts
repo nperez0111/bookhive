@@ -18,6 +18,11 @@ export type ImportBookSuccess = {
 };
 
 export type ImportBookFailure = {
+  rowNumber?: number;
+  reviewCid?: string;
+  targetTitle?: string;
+  targetAuthors?: string;
+  edition?: string;
   hiveId?: string;
   title: string;
   author: string;

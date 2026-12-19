@@ -105,10 +105,19 @@ export async function repairImportBook(
   ctx: Pick<BookUtilContext, "db">,
   agent: SessionClient,
   existing: ExistingBook,
-  review: string | undefined,
-  reading: ReadingRepair | undefined,
-  edition?: string,
-  replacement?: GoodreadsReplacement,
+  {
+    review,
+    reading,
+    edition,
+    replacement,
+    requireExactRevision,
+  }: {
+    review?: string;
+    reading?: ReadingRepair;
+    edition?: string;
+    replacement?: GoodreadsReplacement;
+    requireExactRevision?: boolean;
+  },
 ) {
   const { uri, value } = existing;
   if (existing.ambiguous) throw new Error("Multiple records for this book");
@@ -201,6 +210,7 @@ export async function repairImportBook(
       existing.cid = result.cid;
       return { reviewBackfilled: addReview, readingRepaired: !!reading };
     }
+    if (requireExactRevision && result.error === INVALID_SWAP) return false;
     if (replacement || result.error !== INVALID_SWAP || attempt > 0) throw new Error(result.error);
     // A concurrent edit disqualifies a destructive correction, even on retry.
     reading = undefined;

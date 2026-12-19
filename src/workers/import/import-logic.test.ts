@@ -373,6 +373,49 @@ describe("confirmed CSV saves", () => {
     });
   }
 
+  it("re-imports a confirmed Goodreads create without inheriting a different shared edition", async () => {
+    const { db, sqlite } = await createTestDb();
+    try {
+      seedHiveBook(sqlite, "bk_different", "Old Man's War", "John Scalzi");
+      sqlite.exec(`UPDATE hive_book SET sourceId='36510196',identifiers='{"goodreadsId":"99"}';
+        INSERT INTO book_id_map(hiveId,goodreadsId,updatedAt) VALUES ('bk_different','99','')`);
+      const records: { uri: string; cid: string; value: object }[] = [];
+      const agent = createMockAgent();
+      agent.get = async () => ({ ok: true, data: { records } });
+      mockUpdateBookRecords.mockImplementationOnce(async ({ updates, onConfirmed }: any) => {
+        for (const [id, update] of updates) {
+          const { book, userBook } = saved({ hiveId: id, updates: update });
+          expect(book).toMatchObject({ identifiers: { goodreadsId: "36510196" } });
+          records.push({ ...userBook, value: book });
+          onConfirmed(id, userBook.uri, userBook.cid, book);
+        }
+      });
+      const csvData = new TextEncoder().encode(
+        GOODREADS_CSV.split("\n").slice(0, 2).join("\n"),
+      ).buffer;
+      const events: any[] = [];
+      for (let run = 0; run < 2; run++) {
+        await processGoodreadsImport({
+          ctx: createMockCtx(db),
+          agent,
+          csvData,
+          onSSE: (data) => {
+            events.push(JSON.parse(data));
+          },
+        });
+        expect(events.at(-1).failedBookDetails).toEqual([]);
+      }
+      expect(
+        events.filter((e) => e.event === "book-upload").map((e) => !!e.book.alreadyExists),
+      ).toEqual([false, true]);
+      expect(sqlite.query("select goodreadsId from book_id_map").get()).toEqual({
+        goodreadsId: "99",
+      });
+    } finally {
+      await db.destroy();
+    }
+  });
+
   it("rejects ambiguous catalogue, PDS and CSV identities before modifying identifiers or books", async () => {
     const { db, sqlite } = await createTestDb();
     try {
@@ -414,7 +457,16 @@ describe("confirmed CSV saves", () => {
         },
       });
       expect(post).not.toHaveBeenCalled();
-      expect(events.at(-1).failedBookDetails).toHaveLength(5);
+      expect(events.at(-1).failedBookDetails).toHaveLength(6);
+      expect(
+        events.at(-1).failedBookDetails.filter((row: any) => row.title === "csv"),
+      ).toMatchObject([
+        { edition: "3", review: "Review", reviewCid: "old", rowNumber: 3 },
+        { edition: "666", review: "Another edition", reviewCid: "old", rowNumber: 6 },
+      ]);
+      expect(
+        events.at(-1).failedBookDetails.find((row: any) => row.title === "multiple").reviewCid,
+      ).toBeUndefined();
       expect(
         events.at(-1).failedBookDetails.every((row: any) => row.reason === "edition_conflict"),
       ).toBe(true);
@@ -705,7 +757,11 @@ describe("confirmed CSV saves", () => {
         if (scenario === "boundary") {
           for (let i = 0; i < 9; i++) {
             seedHiveBook(sqlite, `bk_other${i}`, `Other ${i}`, "John Scalzi");
-            rows.splice(1, 0, blank.replace("Old Man's War", `Other ${i}`));
+            rows.splice(
+              1,
+              0,
+              blank.replace("Old Man's War", `Other ${i}`).replace("36510196", String(i + 1)),
+            );
           }
         }
         const events: any[] = [];

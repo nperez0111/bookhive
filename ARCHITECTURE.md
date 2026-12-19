@@ -130,7 +130,9 @@ another unbounded logging queue.
 for conditional Goodreads repairs. `core/importBook.ts` identifies shifted dates and defines
 the four-field opt-in replacement. The service retains viewer-scoped burst evidence and checks
 the local mirror before automatic reading corrections. The worker indexes confirmed batch and
-fallback creates for subsequent rows (see `docs/notes/routes.md`);
+fallback creates for subsequent rows. `getBook` keeps record or imported identifiers
+ahead of shared lookups. Confirmed review-only updates use `repairImportBook` with
+an exact revision requirement (see `docs/notes/routes.md`);
 the CSV worker uses bounded processing groups and acknowledges streamed progress. Admission and
 remaining whole-file/report allocations are documented in `docs/notes/memory-and-runtime.md`.
 

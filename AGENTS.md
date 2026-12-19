@@ -295,6 +295,8 @@ Unstorage mounts: `search:` (in-memory LRU), `profile:` (per-process LRU, 10,000
 
 `goodreads_bursts:<did>` in the default SQLite KV stores exact eligible revisions for
 interrupted import corrections; see `docs/notes/routes.md`.
+Goodreads imports keep the CSV edition on newly matched records. For edition conflicts,
+the web report can offer a reader-confirmed, revision-checked review-only update.
 
 ### Module layers (`src/lib`, `src/core`, `src/data`, `src/services`)
 

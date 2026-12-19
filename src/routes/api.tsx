@@ -16,10 +16,13 @@ import { BookWriteError, getUserBook, updateBookRecord, withBookLock } from "../
 import { errorMessage } from "../lib/errors";
 import { toUserBookView } from "../core/userBookView";
 import { dateInputToISO } from "../lib/dateInput";
-import { HIVE_ID_PATTERN } from "../core/hiveId";
+import { HIVE_ID_PATTERN, isHiveId } from "../core/hiveId";
+import { repairImportBook } from "../services/importBookRecords";
+import { getBookRecord } from "../services/bookRecordWrite";
 import { jsonUnauthorized } from "./authResponse";
 
 const updateBookSchema = z.object({
+  reviewOnlyCid: z.string().min(1).optional(),
   createOnly: z.boolean().optional(),
   hiveId: z.string(),
   status: z.optional(z.string()),
@@ -90,7 +93,7 @@ const app = new Hono<AppEnv>()
       return jsonUnauthorized(c);
     }
     const payload = c.req.valid("json");
-    const { hiveId, bookProgress, createOnly, ...updates } = payload;
+    const { hiveId, bookProgress, createOnly, reviewOnlyCid, ...updates } = payload;
 
     let normalizedProgress: BookProgress | undefined | null = bookProgress as
       | BookProgress
@@ -113,6 +116,30 @@ const app = new Hono<AppEnv>()
     }
     try {
       const lock = await withBookLock(c.get("ctx").kv, agent.did, hiveId as HiveId, async () => {
+        if (reviewOnlyCid) {
+          if (!isHiveId(hiveId) || !updates.review?.trim() || createOnly)
+            throw new BookWriteError("Choose a book and a nonempty review.");
+          const ctx = c.get("ctx");
+          const stale = "This book has changed. Check it before adding a review.";
+          const current = await getUserBook({ ctx, agent, hiveId });
+          if (!current || current.cid !== reviewOnlyCid || current.review?.trim())
+            throw new BookWriteError(stale);
+          const fresh = await getBookRecord({ agent, uri: current.uri });
+          if (!fresh || fresh.cid !== reviewOnlyCid || fresh.value.hiveId !== hiveId)
+            throw new BookWriteError(stale);
+          const result = await repairImportBook(
+            ctx,
+            agent,
+            { ...fresh, uri: current.uri },
+            { review: updates.review, requireExactRevision: true },
+          );
+          if (!result) throw new BookWriteError(stale);
+          if (result === "invalid")
+            throw new BookWriteError("This review could not be saved. Check its length.");
+          const saved = await getUserBook({ ctx, agent, hiveId });
+          if (!saved || saved.review !== updates.review) throw new BookWriteError(stale);
+          return saved;
+        }
         startTime(c, "pds_update_book");
         const { userBook } = await updateBookRecord({
           ctx: c.get("ctx"),

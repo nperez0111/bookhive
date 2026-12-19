@@ -27,10 +27,11 @@ import { writeBook } from "../bookApi";
 
 const FailedRow: FC<{
   row: ImportBookFailure;
-  onResolved: (success: Extract<ImportRow, { success: true }>, failedKey: string) => void;
+  onResolved: (success: Extract<ImportRow, { success: true }>) => void;
 }> = ({ row, onResolved }) => {
   const getReasonText = (reason?: string): string | null => {
-    if (!reason || reason === "no_match") return null;
+    if (reason === "no_match") return "No exact catalogue match. Choose a book to add it.";
+    if (!reason) return null;
     switch (reason) {
       case "processing_error":
         return "Processing error";
@@ -103,30 +104,51 @@ const FailedRow: FC<{
         b = null;
       }
       if (b) {
-        onResolved(
-          {
-            success: true,
-            hiveId: b.id,
-            title: b.title,
-            authors: b.authors,
-            coverImage: b.cover ?? b.thumbnail ?? undefined,
-          } as any,
-          `${row.title}::${row.author}`,
-        );
+        onResolved({
+          success: true,
+          hiveId: b.id,
+          title: b.title,
+          authors: b.authors,
+          coverImage: b.cover ?? b.thumbnail ?? undefined,
+        } as any);
         setOpen(false);
       } else {
-        onResolved(
-          {
-            success: true,
-            hiveId,
-            title: row.title,
-            authors: row.author,
-          } as any,
-          `${row.title}::${row.author}`,
-        );
+        onResolved({
+          success: true,
+          hiveId,
+          title: row.title,
+          authors: row.author,
+        } as any);
         setOpen(false);
       }
-    } catch {}
+    } catch {
+      setSaveError("Couldn’t save this book. Check your library before retrying.");
+    }
+  };
+
+  const attachReview = async () => {
+    if (!row.hiveId || !row.reviewCid || !row.review || loading) return;
+    setLoading(true);
+    const result = await writeBook(row.hiveId, {
+      reviewOnlyCid: row.reviewCid,
+      review: row.review,
+    });
+    setLoading(false);
+    if (!result.ok || !result.userBook) {
+      setSaveError(result.ok ? "Check the book before retrying." : result.message);
+      return;
+    }
+    const book = result.userBook;
+    onResolved({
+      success: true,
+      hiveId: book.hiveId,
+      title: book.title,
+      authors: book.authors,
+      stars: book.stars ?? undefined,
+      status: book.status ?? undefined,
+      alreadyExists: true,
+      reviewBackfilled: true,
+    });
   };
 
   if (
@@ -137,18 +159,52 @@ const FailedRow: FC<{
   ) {
     return (
       <div className="border-b border-border px-4 py-3 last:border-b-0">
-        <a className="focus-ring text-sm font-medium underline" href={`/books/${row.hiveId}`}>
+        <a
+          className="focus-ring text-sm font-medium underline"
+          href={`/books/${row.hiveId}`}
+          target="_blank"
+          rel="noopener"
+        >
           {row.title}
         </a>
         <div className="text-sm text-muted-foreground">
           {row.reason === "edition_conflict"
-            ? "We couldn’t identify a single matching edition. Open the book to check it before making changes."
+            ? `Edition unclear${row.edition ? ` (Goodreads ${row.edition})` : ""}. We left this entry unchanged.`
             : row.reason === "repair_error"
               ? "Couldn’t correct this book. Check its reading status and review before re-importing."
               : row.reason === "review_invalid"
                 ? "Review not saved. Check the 15,000-character limit and re-import the CSV."
                 : "Couldn’t save the review. Check the book and re-import the CSV if the review is missing."}
         </div>
+        {row.reviewCid && row.review && (
+          <details className="mt-2 text-sm">
+            <summary className="cursor-pointer font-medium">Check and add review</summary>
+            <p className="mt-2">
+              From {row.title} by {row.author}:
+            </p>
+            <blockquote className="my-2 max-h-40 overflow-auto whitespace-pre-wrap break-words border-l-2 pl-3">
+              {row.review}
+            </blockquote>
+            <p>
+              Add only this review to <strong>{row.targetTitle}</strong> by{" "}
+              {displayAuthors(row.targetAuthors ?? "")} in your library? All other details stay the
+              same.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary mt-2 min-h-10"
+              disabled={loading}
+              onClick={attachReview}
+            >
+              {loading ? "Saving…" : "Add review only"}
+            </button>
+            {saveError && (
+              <p role="alert" className="text-destructive">
+                {saveError}
+              </p>
+            )}
+          </details>
+        )}
       </div>
     );
   }
@@ -159,7 +215,25 @@ const FailedRow: FC<{
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium text-foreground truncate">{row.title}</div>
           <div className="text-xs text-muted-foreground truncate">{row.author}</div>
-          {reasonText && <div className="mt-0.5 text-xs text-destructive">{reasonText}</div>}
+          {reasonText && (
+            <div
+              className={
+                row.reason === "no_match"
+                  ? "mt-0.5 text-xs text-muted-foreground"
+                  : "mt-0.5 text-xs text-destructive"
+              }
+            >
+              {reasonText}
+            </div>
+          )}
+          {row.review && (
+            <details className="mt-2 text-sm">
+              <summary className="cursor-pointer font-medium">Preview review to import</summary>
+              <blockquote className="my-2 max-h-40 overflow-auto whitespace-pre-wrap break-words border-l-2 pl-3">
+                {row.review}
+              </blockquote>
+            </details>
+          )}
         </div>
         <button
           type="button"
@@ -537,6 +611,7 @@ export const ImportTableApp: FC = () => {
             const exists = prev.some(
               (r) =>
                 !r.success &&
+                r.rowNumber === ev.failedBook.rowNumber &&
                 r.hiveId === ev.failedBook.hiveId &&
                 normalizeStr(r.title) === newTitle &&
                 normalizeStr((r as any).author) === newAuthor,
@@ -593,11 +668,17 @@ export const ImportTableApp: FC = () => {
     () =>
       rows
         .filter((r) => !r.success)
-        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" })),
+        .sort(
+          (a, b) =>
+            Number(!!b.review) - Number(!!a.review) ||
+            a.title.localeCompare(b.title, undefined, { sensitivity: "base" }),
+        ),
     [rows],
   );
 
   const alreadyCount = successRows.filter((r) => r.alreadyExists).length;
+  const conflicts = failedRows.filter((r) => r.reason === "edition_conflict").length;
+  const misses = failedRows.filter((r) => r.reason === "no_match").length;
   const reviewsAdded = successRows.filter((r) => r.reviewBackfilled).length;
   const readingsRepaired = successRows.filter((r) => r.readingRepaired).length;
   const updated = successRows.filter((r) => r.updatedFromGoodreads).length;
@@ -654,8 +735,12 @@ export const ImportTableApp: FC = () => {
             </div>
           </div>
           <div className="card p-4 text-center">
-            <div className="text-sm text-muted-foreground">Failed</div>
+            <div className="text-sm text-muted-foreground">Needs attention</div>
             <div className="text-2xl font-semibold text-foreground">{failedRows.length}</div>
+            <div className="text-sm tabular-nums text-muted-foreground">
+              Check edition: {conflicts} · No match: {misses} · Errors:{" "}
+              {failedRows.length - conflicts - misses}
+            </div>
           </div>
           <div className="card p-4 text-center">
             <div className="text-sm text-muted-foreground">Already in library</div>
@@ -684,32 +769,25 @@ export const ImportTableApp: FC = () => {
         <div className="card overflow-hidden">
           <div className="card-header border-b border-border flex items-center justify-between gap-2">
             <span className="font-semibold text-foreground">
-              Failed imports ({failedRows.length})
+              Needs attention ({failedRows.length})
             </span>
           </div>
           <div className="max-h-[400px] overflow-y-auto">
             {failedRows.map((row) => (
               <FailedRow
-                key={row.hiveId ?? `${row.title}-${row.author}`}
+                key={row.rowNumber ?? row.hiveId ?? `${row.title}-${row.author}`}
                 row={row}
-                onResolved={(success, failedKey) => {
-                  const normalize = (s: string) =>
-                    s?.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-                  const [fkTitle, fkAuthor] = failedKey.split("::");
-                  const failedKeyNorm = `${normalize(fkTitle!)}::${normalize(fkAuthor!)}`;
-
-                  setRows((prev) => {
-                    const next = prev
-                      .filter((r) => {
-                        const isFailed = !(r as any).success;
-                        if (!isFailed) return true;
-                        const rt = normalize((r as any).title || "");
-                        const ra = normalize((r as any).author || "");
-                        return `${rt}::${ra}` !== failedKeyNorm;
-                      })
-                      .concat([success as any]);
-                    return next;
-                  });
+                onResolved={(success) => {
+                  setRows((prev) => [
+                    ...prev
+                      .filter((r) => r !== row && !(r.success && r.hiveId === success.hiveId))
+                      .map((r) =>
+                        !r.success && r.hiveId === success.hiveId && r.reviewCid
+                          ? { ...r, reviewCid: undefined }
+                          : r,
+                      ),
+                    success,
+                  ]);
                 }}
               />
             ))}

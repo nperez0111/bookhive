@@ -57,6 +57,10 @@ is still complete. All three importers check the existing exact raw-title/author
 before searching externally, and recheck after a miss is searched. Goodreads also accepts
 a unique numeric `Goodreads` sourceId with an exact indexed author when titles change;
 the mutable `book_id_map` is not proof of edition identity. On an exact title and author
+match, automatic Goodreads creates carry the CSV edition ID and normalized ISBNs
+through both batch and individual writes. They leave shared catalogue identifiers
+alone. Later book edits retain the record's identifiers. Otherwise the shared map
+could change the edition and cause a conflict on the very next import. On an exact
 match, a single matching edition in the reader's PDS takes priority over shared catalogue
 IDs without changing them. Three or more exact catalogue matches are ambiguous (bounded lookup),
 as are multiple personal records for an edition, even across different titles.
@@ -114,6 +118,14 @@ distinguish these writes from new books and unchanged matches.
 Batch acknowledgements and individual create-only fallback saves extend the in-job record
 index so a later row targets the same key and CID. Manual matching uses `createOnly` on
 `POST /api/update-book` under the book lock, rejecting existing library entries.
+
+The web report separates unmatched titles, edition conflicts and errors. Keep CSV row
+numbers on conflicts so two editions of a title can show distinct reviews. When the
+candidate has a single valid library record with an empty review the reader can inspect
+the text and choose **Add review only**. `POST /api/update-book` with `reviewOnlyCid`
+requires the signed-in reader's mirror and current PDS record to match that revision,
+ignores other edits and never retries a failed swap. Manual catalogue selection for
+unmatched titles uses the selected book's identifiers, since it may be a different edition.
 Only explicit XRPC validation rejections permit batch fallback. Lost or incomplete batch responses stop
 the job rather than blindly creating again. Only confirmed saves emit `book-upload`
 events or increase the imported count. Failed attempts still advance processed-row accounting
