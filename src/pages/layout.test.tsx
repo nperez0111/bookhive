@@ -23,7 +23,7 @@ test("metadata uses the configured public scheme behind a TLS proxy", async () =
   }
   expect(html).toContain(`property="og:image" content="${origin}/og/profile/tester.resenha.ink"`);
   expect(html).toContain(`name="twitter:image" content="${origin}/og/profile/tester.resenha.ink"`);
-  expect(html).toContain(`property="og:logo" content="${origin}/icon.svg"`);
+  expect(html).toContain(`property="og:logo" content="${origin}/book.svg"`);
   expect(html).toContain(`rel="canonical" href="${origin}/profile/tester.resenha.ink"`);
   expect(html).not.toContain("secret");
 });
@@ -49,7 +49,7 @@ test("distinct request/PDS origins retain their scheme and port while stripping 
   );
   expect(html).toContain(`rel="canonical" href="${origin}/account?keep=yes"`);
   expect(html).toContain(`property="og:image" content="${origin}/cover.jpg"`);
-  expect(html).toContain(`property="og:logo" content="${origin}/icon.svg"`);
+  expect(html).toContain(`property="og:logo" content="${origin}/book.svg"`);
   expect(html).toContain(`"url": "${origin}"`);
   expect(html).not.toContain("secret");
 });

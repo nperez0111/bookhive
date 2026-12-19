@@ -1,5 +1,5 @@
 import type { FC } from "hono/jsx";
-import { Users } from "./components/icons";
+import { Users, BookOpen, Book, Folder, Compass, House } from "./components/icons";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { actorLinkId } from "./utils/actorLinkId";
 
@@ -15,6 +15,14 @@ interface SidebarProps {
 }
 
 export const Sidebar: FC<SidebarProps> = async ({ currentPath, pdsEnabled, user }) => {
+  const icons = {
+    home: House,
+    book: BookOpen,
+    shelf: Folder,
+    compass: Compass,
+    activity: Users,
+    library: Book,
+  };
   const navItems = [
     { href: user ? "/home" : "/", label: "Home", icon: "home", authRequired: false },
     { href: "/my-books", label: "My Books", icon: "book", authRequired: true },
@@ -27,17 +35,21 @@ export const Sidebar: FC<SidebarProps> = async ({ currentPath, pdsEnabled, user 
     { href: "/explore", label: "Discover", icon: "compass", authRequired: false },
     { href: "/feed", label: "Activity", icon: "activity", authRequired: true },
     { href: "/library", label: "Ebooks", icon: "library", authRequired: true },
-  ].filter((item) => !item.authRequired || user);
+  ] as const;
+  const visibleItems = navItems.filter((item) => !item.authRequired || user);
 
   return (
     <nav class="sidebar" aria-label="Main navigation">
       <header>
-        <img src="/book.svg" alt="" width="24" height="24" />
-        <span>BookHive</span>
+        <a href="/home" class="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md">
+          <img src="/book.svg" alt="" width="30" height="39" />
+          <span>BookHive</span>
+        </a>
       </header>
 
       <ul>
-        {navItems.map((item) => {
+        {visibleItems.map((item) => {
+          const Glyph = icons[item.icon];
           const isActive =
             currentPath === item.href ||
             (item.icon === "home" && (currentPath === "/" || currentPath === "/home")) ||
@@ -47,6 +59,7 @@ export const Sidebar: FC<SidebarProps> = async ({ currentPath, pdsEnabled, user 
           return (
             <li>
               <a href={item.href} aria-current={isActive ? "page" : undefined}>
+                <Glyph class="size-5" />
                 {item.label}
               </a>
             </li>
@@ -63,6 +76,7 @@ export const Sidebar: FC<SidebarProps> = async ({ currentPath, pdsEnabled, user 
       )}
 
       <footer>
+        {user && <a href={`/profile/${actorLinkId(user.did, user.handle)}/stats`}>Reading stats</a>}
         {pdsEnabled && (
           <a
             href="/pds"

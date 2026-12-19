@@ -26,6 +26,7 @@ import { listAllUserBooks, listProfileBooks, listReadingStatsBooks } from "../da
 import { getReadingStatsForYear, isValidStatsYear } from "../data/readingStats";
 import { refetchBooks, refetchBooksAndBuzzes, refetchLists } from "./lib";
 import { getUserLists } from "../services/lists";
+import { listBookShelfPreviews } from "../data/bookLists";
 
 const app = new Hono<AppEnv>()
   .get("/refresh-books", async (c) => {
@@ -267,6 +268,10 @@ const app = new Hono<AppEnv>()
 
     startTime(c, "userLists");
     const userLists = await getUserLists({ db: c.get("ctx").db, userDid: did });
+    const shelfSamples = await listBookShelfPreviews(
+      c.get("ctx").db,
+      userLists.slice(0, 6).map((list) => list.uri),
+    );
     endTime(c, "userLists");
 
     startTime(c, "genreStats");
@@ -304,6 +309,7 @@ const app = new Hono<AppEnv>()
         followersProfiles={followersProfiles}
         genreStats={genreStats}
         userLists={userLists}
+        shelfSamples={shelfSamples}
         progressHistory={progressHistory}
       />,
       {

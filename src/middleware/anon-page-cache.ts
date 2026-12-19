@@ -1,6 +1,6 @@
 /**
  * Full-page HTML cache for anonymous (no session cookie) GET requests on
- * bot-heavy public routes (/books/:hiveId, /explore*, /authors/*), stored in
+ * high-traffic public routes (/, /books/:hiveId, /explore*, /authors/*), stored in
  * the shared SQLite KV so one render per URL per TTL serves every worker.
  */
 import { createHash } from "node:crypto";
@@ -10,9 +10,11 @@ import type { Storage } from "unstorage";
 
 import type { AppEnv } from "../context";
 import { NO_STORE, hasSessionCookie } from "../core/cacheHeaders";
+import { env } from "../env";
 
 // Requests with any other param (utm_*, force-refresh, …) pass through uncached, to bound cache-key cardinality.
 const ALLOWED_QUERY_PARAMS = new Set(["page", "sort", "lang", "review-id"]);
+const marketingHostname = new URL(env.PUBLIC_URL).hostname;
 
 export const PAGE_CACHE_TTL_MS = 60 * 60 * 1000; // matches Cache-Control max-age=3600 on these routes
 
@@ -184,15 +186,36 @@ export function anonPageCache(kv: Storage) {
     }
 
     const url = new URL(c.req.url);
-    for (const param of url.searchParams.keys()) {
-      if (!ALLOWED_QUERY_PARAMS.has(param)) return next();
+    let key: string;
+    if (url.pathname === "/") {
+      // The marketing render has a canonical URL even with campaign params.
+      // Neither the app redirect nor HTML for alternate hosts may populate it.
+      if (
+        url.hostname !== marketingHostname ||
+        url.hostname === "app.bookhive.buzz" ||
+        url.searchParams.get("app") ||
+        c.req.raw.headers.has("Authorization")
+      ) {
+        return next();
+      }
+      const assets = c.get("assetUrls");
+      const build = [
+        env.BUILD_SHA,
+        assets?.pageCss?.["marketing-shared"],
+        ...(assets?.css ?? []),
+      ].join("|");
+      key = `page:marketing:${encodeURIComponent(build)}`;
+    } else {
+      for (const param of url.searchParams.keys()) {
+        if (!ALLOWED_QUERY_PARAMS.has(param)) return next();
+      }
+      const query = [...url.searchParams.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${k}=${v}`)
+        .join("&");
+      // unstorage discards everything after a literal "?" when normalizing keys.
+      key = `page:${url.pathname}${query ? `:q:${encodeURIComponent(query)}` : ""}`;
     }
-    const query = [...url.searchParams.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => `${k}=${v}`)
-      .join("&");
-    // Percent-encoded into the key, never joined with a literal `?` — unstorage's normalizeKey discards everything after `?`, which would collapse every query variant of a path onto one cache entry.
-    const key = `page:${url.pathname}${query ? `:q:${encodeURIComponent(query)}` : ""}`;
 
     const cacheError = (operation: string, error: unknown) => {
       const bag = c.get("wideEventBag") ?? {};

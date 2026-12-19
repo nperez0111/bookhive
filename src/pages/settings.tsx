@@ -103,11 +103,7 @@ export const SettingsPage: FC<{
             undone.
           </p>
 
-          <button
-            type="button"
-            id="delete-account-btn"
-            class="mt-4 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition-[background-color,scale] duration-150 ease-out hover:bg-red-700 active:scale-[0.96]"
-          >
+          <button type="button" id="delete-account-btn" class="btn btn-outline btn-danger mt-4">
             Delete my account
           </button>
 
@@ -125,13 +121,8 @@ export const SettingsPage: FC<{
                 placeholder={handle}
                 data-expected={handle}
               />
-              <div class="mt-3 flex gap-2">
-                <button
-                  type="submit"
-                  id="confirm-delete-btn"
-                  disabled
-                  class="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition-[background-color,scale,opacity] duration-150 ease-out hover:bg-red-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
-                >
+              <div class="mt-3 flex flex-wrap gap-2">
+                <button type="submit" id="confirm-delete-btn" disabled class="btn btn-destructive">
                   Permanently delete my data
                 </button>
                 <button type="button" id="cancel-delete-btn" class="btn btn-ghost min-h-10">

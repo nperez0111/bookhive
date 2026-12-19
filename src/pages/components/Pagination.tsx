@@ -34,7 +34,7 @@ export const Pagination: FC<{
           <a
             key={pageNum}
             href={href(pageNum)}
-            class={`btn btn-sm min-h-10 min-w-10 tabular-nums ${isCurrentPage ? "btn-primary" : "btn-ghost"}`}
+            class="btn btn-ghost btn-sm tabular-nums"
             aria-current={isCurrentPage ? "page" : undefined}
           >
             {pageNum}
@@ -51,7 +51,7 @@ export const Pagination: FC<{
     const icon = label === "Previous" ? <ChevronLeft /> : <ChevronRight />;
     if (!to) {
       return (
-        <span class={`${step} opacity-50`} aria-disabled="true">
+        <span class={step} aria-disabled="true">
           <span class="sr-only">{label}</span>
           {icon}
         </span>

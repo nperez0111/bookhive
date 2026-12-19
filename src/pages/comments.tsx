@@ -5,7 +5,7 @@ import type { HiveId } from "../types";
 import { getProfiles } from "../services/getProfile";
 import { endTime, startTime } from "hono/timing";
 import type { PropsWithChildren } from "hono/jsx";
-import { Card, CardBody, UserBlock, StarDisplay, CardActions } from "./components/cards";
+import { UserBlock, StarDisplay } from "./components/cards";
 import { Script } from "./utils/script";
 import { parseHtmlToText } from "../lib/htmlToText";
 import { MAX_DISPLAY_RATING, starsToDisplayRating } from "../core/rating";
@@ -75,156 +75,111 @@ function Comment({
   const rkey = comment.uri.split("/").pop() ?? "";
   const commentIdSafe = rkey.replace(/[^a-zA-Z0-9-]/g, "-");
   const reviewLinkPath = `/books/${bookId}?review-id=${encodeURIComponent(comment.uri)}`;
-  const shareUrl = reviewLinkPath;
 
   const handle = profile?.handle ?? comment.userDid;
 
   return (
-    <article id={`comment-${commentIdSafe}`} class="mb-4" data-review-uri={comment.uri}>
-      <Card>
-        <CardBody>
-          {/* The timestamp belongs to the meta row below, next to "Copy link" — passing it as a
-              UserBlock suffix too rendered "1 day ago" twice in every review card. */}
-          <UserBlock
-            did={comment.userDid}
-            handle={handle}
-            displayName={profile?.displayName ?? null}
-            avatar={profile?.avatar ?? null}
-            size="sm"
-          />
-          <div class="mt-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            {/* One <time> doing both jobs — used to be a visible <span> plus a duplicate sr-only <time>, announcing the timestamp twice. */}
-            <time pubdate datetime={comment.createdAt}>
-              <TimeAgo ts={comment.createdAt} />
-            </time>
-            <button
-              type="button"
-              class="inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-[0.7rem] font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
-              data-copy-path={reviewLinkPath}
-            >
-              Copy link
-            </button>
-          </div>
+    <article id={`comment-${commentIdSafe}`} class="review-entry" data-review-uri={comment.uri}>
+      <header class="flex items-center justify-between gap-3">
+        <UserBlock
+          did={comment.userDid}
+          handle={handle}
+          displayName={profile?.displayName ?? null}
+          avatar={profile?.avatar ?? null}
+          size={comment.parentUri ? "sm" : "md"}
+        />
+        <TimeAgo ts={comment.createdAt} class="shrink-0 text-sm text-muted-foreground" />
+      </header>
+      {comment.stars != null && (
+        <div class="mt-3 flex items-center gap-2">
+          <StarDisplay rating={starsToDisplayRating(comment.stars) ?? 0} />
+          <span class="tabular-nums text-muted-foreground text-sm">
+            {starsToDisplayRating(comment.stars)}/{MAX_DISPLAY_RATING}
+          </span>
+        </div>
+      )}
 
-          {comment.stars != null && (
-            <div class="mb-2 flex items-center gap-2">
-              <StarDisplay rating={starsToDisplayRating(comment.stars) ?? 0} size="sm" />
-              <span class="tabular-nums text-muted-foreground text-sm">
-                {starsToDisplayRating(comment.stars)}/{MAX_DISPLAY_RATING}
-              </span>
-            </div>
-          )}
-
-          <input type="checkbox" id={`comments-toggle-${commentIdSafe}`} class="peer hidden" />
-          <div class="peer-checked:invisible peer-checked:mb-0 peer-checked:h-0 peer-checked:opacity-0">
-            <p class="whitespace-pre-wrap text-pretty text-foreground">
-              {parseHtmlToText(comment.comment)}
-            </p>
-          </div>
-
-          <CardActions class="relative mt-3 flex-wrap">
-            <input type="checkbox" id={`reply-${commentIdSafe}`} class="peer hidden" />
-            {Boolean(did) && (
-              <label
-                htmlFor={`reply-${commentIdSafe}`}
-                class="btn btn-ghost btn-sm cursor-pointer"
-                tabindex={0}
-                role="button"
-                aria-controls={`form-${commentIdSafe}`}
-              >
-                Reply
-              </label>
-            )}
-
+      <p class="mt-3 whitespace-pre-wrap text-pretty leading-relaxed text-foreground [overflow-wrap:anywhere]">
+        {parseHtmlToText(comment.comment)}
+      </p>
+      <div class="mt-1 flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
+        {did && (
+          <>
+            <input
+              type="checkbox"
+              id={`reply-${commentIdSafe}`}
+              aria-controls={`form-${commentIdSafe}`}
+              class="peer sr-only"
+            />
             <label
-              htmlFor={`comments-toggle-${commentIdSafe}`}
-              class="btn btn-ghost btn-sm cursor-pointer"
+              htmlFor={`reply-${commentIdSafe}`}
+              class="btn btn-ghost btn-sm peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring"
             >
-              <span class="tabular-nums">{subComments.length}</span> replies
-              <svg
-                class="ml-1 h-4 w-4"
-                fill="currentColor"
-                viewBox="0 0 20 20"
-                xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
-              >
-                <path
-                  clip-rule="evenodd"
-                  fill-rule="evenodd"
-                  d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
-                />
-              </svg>
+              Reply
             </label>
+          </>
+        )}
+        <button type="button" class="btn btn-ghost btn-sm" data-copy-path={reviewLinkPath}>
+          Copy link
+        </button>
 
+        {did === comment.userDid && (
+          <>
             <button
               type="button"
-              class="btn btn-ghost btn-sm"
-              data-url={shareUrl}
-              onclick="const el = this; const url = el.getAttribute('data-url'); if (url) { navigator.clipboard.writeText(window.location.origin + url); const t = el.textContent; el.textContent = 'Copied!'; setTimeout(() => el.textContent = t, 2000); }"
+              class="btn btn-danger btn-sm"
+              onclick={`document.getElementById('delete-dialog-${commentIdSafe}').showModal()`}
             >
-              Share this review
+              Delete
             </button>
-
-            {did === comment.userDid && (
-              <>
+            <dialog
+              id={`delete-dialog-${commentIdSafe}`}
+              // `m-auto` restores the dialog centering Tailwind's preflight removes by resetting margin to 0.
+              class="m-auto rounded-xl bg-card p-6 text-card-foreground shadow-xl backdrop:bg-black/50"
+            >
+              <h3 class="mb-2 text-lg font-semibold">Delete review?</h3>
+              <p class="text-muted-foreground text-pretty mb-4">This cannot be undone.</p>
+              <div class="flex justify-end gap-2">
                 <button
                   type="button"
-                  class="btn btn-ghost btn-sm text-destructive hover:bg-destructive/10"
-                  onclick={`document.getElementById('delete-dialog-${commentIdSafe}').showModal()`}
+                  class="btn btn-ghost"
+                  onclick="this.closest('dialog').close()"
                 >
-                  Delete
+                  Cancel
                 </button>
-                <dialog
-                  id={`delete-dialog-${commentIdSafe}`}
-                  // `m-auto` restores the dialog centering Tailwind's preflight removes by resetting margin to 0.
-                  class="m-auto rounded-xl bg-card p-6 text-card-foreground shadow-xl backdrop:bg-black/50"
-                >
-                  <h3 class="mb-2 text-lg font-semibold">Delete review?</h3>
-                  <p class="text-muted-foreground text-pretty mb-4">This cannot be undone.</p>
-                  <div class="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      class="btn btn-ghost"
-                      onclick="this.closest('dialog').close()"
-                    >
-                      Cancel
-                    </button>
-                    <form action={`/comments/${rkey}`} method="post" class="inline">
-                      <input type="hidden" name="_method" value="DELETE" />
-                      <button type="submit" class="btn btn-destructive">
-                        Delete
-                      </button>
-                    </form>
-                  </div>
-                </dialog>
-              </>
-            )}
-
-            <div class="invisible mt-4 h-0 w-full opacity-0 transition-[opacity,visibility,height] duration-200 peer-checked:visible peer-checked:h-auto peer-checked:opacity-100">
-              <CommentForm parentUri={comment.uri} parentCid={comment.cid} bookId={bookId} />
-            </div>
-          </CardActions>
-
-          <div
-            id={`comments-${commentIdSafe}`}
-            class="visible mt-4 h-auto pl-0 opacity-100 transition-[opacity,visibility,height] duration-200 peer-checked:invisible peer-checked:mb-0 peer-checked:h-0 peer-checked:opacity-0"
-          >
-            {subComments.length > 0 && (
-              <div class="mt-4 space-y-4 border-l-2 border-border pl-4">
-                {subComments.map((sub) => (
-                  <Comment
-                    comment={sub}
-                    profiles={profiles}
-                    childrenByParent={childrenByParent}
-                    bookId={bookId}
-                    did={did}
-                  />
-                ))}
+                <form action={`/comments/${rkey}`} method="post" class="inline">
+                  <input type="hidden" name="_method" value="DELETE" />
+                  <button type="submit" class="btn btn-destructive">
+                    Delete
+                  </button>
+                </form>
               </div>
-            )}
+            </dialog>
+          </>
+        )}
+
+        {did && (
+          <div id={`form-${commentIdSafe}`} class="hidden w-full peer-checked:block">
+            <CommentForm parentUri={comment.uri} parentCid={comment.cid} bookId={bookId} />
           </div>
-        </CardBody>
-      </Card>
+        )}
+      </div>
+      {subComments.length > 0 && (
+        <details open>
+          <summary class="min-h-10 cursor-pointer py-2 text-sm font-medium text-muted-foreground">
+            {subComments.length} {subComments.length === 1 ? "reply" : "replies"}
+          </summary>
+          {subComments.map((sub) => (
+            <Comment
+              comment={sub}
+              profiles={profiles}
+              childrenByParent={childrenByParent}
+              bookId={bookId}
+              did={did}
+            />
+          ))}
+        </details>
+      )}
     </article>
   );
 }
@@ -268,55 +223,53 @@ export async function CommentsSection({
   }
 
   return (
-    <div class="card">
-      <div class="card-body">
-        {children}
-        {reviewId && (
-          <p class="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span>Viewing one review.</span>
-            <a href={`/books/${book.id}`} class="font-medium text-primary hover:underline">
-              See all reviews
-            </a>
-          </p>
-        )}
-        {topLevelReviews.map((review) => (
-          <Comment
-            comment={review}
-            profiles={profiles}
-            childrenByParent={childrenByParent}
-            bookId={book.id}
-            did={did}
-          />
-        ))}
-        <Script
-          script={(document) => {
-            const reviewIdParam = new URLSearchParams(document.location.search).get("review-id");
-            if (reviewIdParam) {
-              document.querySelectorAll("[data-review-uri]").forEach((el) => {
-                if (el.getAttribute("data-review-uri") === reviewIdParam) {
-                  el.scrollIntoView({ behavior: "smooth", block: "center" });
-                  el.classList.add("ring-2", "ring-primary", "ring-offset-2");
-                }
-              });
-            }
-            document.querySelectorAll<HTMLButtonElement>("[data-copy-path]").forEach((btn) => {
-              btn.addEventListener("click", (e) => {
-                const path = btn.getAttribute("data-copy-path");
-                if (path && navigator.clipboard?.writeText) {
-                  e.preventDefault();
-                  void navigator.clipboard.writeText(document.location.origin + path).then(() => {
-                    const orig = btn.textContent;
-                    btn.textContent = "Copied!";
-                    setTimeout(() => {
-                      btn.textContent = orig;
-                    }, 1500);
-                  });
-                }
-              });
-            });
-          }}
+    <section class="book-discussion">
+      {children}
+      {reviewId && (
+        <p class="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span>Viewing one review.</span>
+          <a href={`/books/${book.id}`} class="font-medium text-primary hover:underline">
+            See all reviews
+          </a>
+        </p>
+      )}
+      {topLevelReviews.map((review) => (
+        <Comment
+          comment={review}
+          profiles={profiles}
+          childrenByParent={childrenByParent}
+          bookId={book.id}
+          did={did}
         />
-      </div>
-    </div>
+      ))}
+      <Script
+        script={(document) => {
+          const reviewIdParam = new URLSearchParams(document.location.search).get("review-id");
+          if (reviewIdParam) {
+            document.querySelectorAll("[data-review-uri]").forEach((el) => {
+              if (el.getAttribute("data-review-uri") === reviewIdParam) {
+                el.scrollIntoView({ behavior: "smooth", block: "center" });
+                el.classList.add("ring-2", "ring-primary", "ring-offset-2");
+              }
+            });
+          }
+          document.querySelectorAll<HTMLButtonElement>("[data-copy-path]").forEach((btn) => {
+            btn.addEventListener("click", (e) => {
+              const path = btn.getAttribute("data-copy-path");
+              if (path && navigator.clipboard?.writeText) {
+                e.preventDefault();
+                void navigator.clipboard.writeText(document.location.origin + path).then(() => {
+                  const orig = btn.textContent;
+                  btn.textContent = "Copied!";
+                  setTimeout(() => {
+                    btn.textContent = orig;
+                  }, 1500);
+                });
+              }
+            });
+          });
+        }}
+      />
+    </section>
   );
 }

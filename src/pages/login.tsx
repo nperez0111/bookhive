@@ -19,21 +19,11 @@ export const Login: FC<{
       <span class="sr-only">Back to home</span>
       <ArrowLeft class="size-5" />
     </a>
-    <ThemeToggle class="text-muted-foreground hover:text-foreground absolute top-4 right-4 z-20 min-h-10 min-w-10 rounded-md p-2 transition-colors duration-150 lg:top-6 lg:right-6" />
+    <ThemeToggle class="absolute top-4 right-4 z-20 flex lg:top-6 lg:right-6" />
     <ThemeToggleScript />
     <div class="relative w-full max-w-sm">
-      {/* The JPEG stays: it's also the default og:image and OAuth client `logo_uri`, which third-party consumers may not decode as WebP. */}
-      <picture>
-        <source type="image/webp" srcset="/full_logo-384.webp" />
-        <img
-          src="/full_logo.jpg"
-          alt="BookHive"
-          width="384"
-          height="384"
-          class="absolute top-0 left-1/2 z-10 h-48 w-auto -translate-x-1/2 -translate-y-8 rounded-xl object-contain drop-shadow-lg"
-        />
-      </picture>
-      <div class="card w-full overflow-visible border-0 pt-52 shadow-md">
+      <img class="auth-bee" src="/book-signing.svg" alt="BookHive" width="230" height="180" />
+      <div class="card w-full overflow-visible border-0 auth-form shadow-md">
         <header class="flex flex-col items-center gap-4">
           <h2 class="text-foreground text-center text-xl font-semibold tracking-tight">
             Buzz in to your account

@@ -1,0 +1,227 @@
+/* The iOS tour shares the landing page's typography, navigation and paper bands. */
+.app-site section[id] {
+  scroll-margin-top: 2rem;
+}
+.app-hero h1 {
+  font-size: min(5.2vw, 71px);
+}
+.app-hero .app-account {
+  color: var(--muted-foreground);
+  font-size: 0.95rem;
+  margin-top: 1.5rem;
+  text-wrap: balance;
+}
+.app-hero .story-more {
+  margin-top: 0.25rem;
+}
+.app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  margin-top: 2rem;
+}
+.app-scene {
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 560 / 520;
+}
+.app-scene::before {
+  content: "";
+  position: absolute;
+  inset: 9% 1% 7% 3%;
+  background: var(--mint);
+  border-radius: 48% 52% 43% 57% / 57% 47% 53% 43%;
+  rotate: -10deg;
+  z-index: -1;
+}
+.app-shelf {
+  width: 100%;
+}
+.app-device {
+  background: #302821;
+  border: clamp(3px, 0.45vw, 6px) solid #302821;
+  border-radius: 14% / 6.5%;
+  overflow: hidden;
+  box-shadow:
+    0 2px 6px #30282120,
+    0 16px 32px -10px #30282155;
+  outline: 1px solid #ffffff36;
+  outline-offset: -1px;
+}
+.app-scene .app-device {
+  position: absolute;
+  width: 41%;
+  top: 0;
+  left: 34%;
+  rotate: 6deg;
+}
+.app-bee {
+  position: absolute;
+  width: 34%;
+  bottom: 20%;
+  left: 1%;
+}
+.app-scene::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 38%;
+  bottom: 7%;
+  right: 0;
+  aspect-ratio: 225 / 180;
+  background: url("/daisies.svg") center/contain no-repeat;
+  transform: scaleX(-1);
+  border-radius: 0 0 0 40%;
+}
+.app-tour {
+  padding-block: 4rem;
+  text-align: center;
+}
+.app-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4%;
+  margin-top: 3rem;
+}
+.app-gallery figure {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  align-items: center;
+}
+.app-gallery .app-device {
+  width: min(84%, 238px);
+  margin-top: auto;
+}
+.app-site h3 {
+  font: 700 clamp(1.5rem, 2.2vw, 2rem)/1.15 var(--display);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.app-gallery p,
+.app-beyond p {
+  margin-top: 0.8rem;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.app-ipad .app-device {
+  width: min(100%, 470px);
+  justify-self: center;
+  border-radius: 4.5% / 3.4%;
+  border-width: clamp(6px, 0.9vw, 12px);
+}
+.app-beyond {
+  padding-top: 5rem;
+}
+.app-beyond .story-row {
+  align-items: start;
+  padding-block: 3rem 5rem;
+}
+.app-beyond h3 {
+  margin-top: 1rem;
+}
+.app-beyond p {
+  color: var(--muted-foreground);
+  font-size: 1.08rem;
+}
+.app-questions {
+  border-top: 1px solid var(--border);
+  align-items: start;
+  padding-bottom: 7rem;
+}
+.app-questions details {
+  border-bottom: 1px solid var(--border);
+}
+.app-questions summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 1.15rem;
+  list-style: none;
+}
+.app-questions summary::-webkit-details-marker {
+  display: none;
+}
+.app-questions summary::after {
+  content: "+";
+  font-size: 1.6rem;
+  line-height: 1;
+  color: var(--primary);
+}
+.app-questions details[open] summary::after {
+  content: "−";
+}
+.app-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  padding-block: 2rem;
+  font-size: 0.95rem;
+  text-align: center;
+}
+.app-footer .story-logo {
+  font-size: 1.4rem;
+}
+.app-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  font-weight: 650;
+}
+.app-footer a:hover {
+  text-decoration: underline;
+}
+@media (min-width: 851px) {
+  .app-tracking .story-phones,
+  .app-ipad .app-device {
+    grid-area: 1 / 1;
+  }
+}
+@media (max-width: 850px) {
+  .app-hero h1 {
+    font-size: min(10.5vw, 66px);
+  }
+  .app-actions {
+    justify-content: center;
+    gap: 0.8rem;
+    margin-top: 1.5rem;
+  }
+  .app-hero .story-more {
+    margin-inline: auto;
+  }
+  .app-scene {
+    width: min(95%, 440px);
+    margin-inline: auto;
+  }
+  .app-ipad img[alt=""] {
+    display: none;
+  }
+  .app-footer {
+    flex-direction: column;
+  }
+}
+@media (max-width: 700px) {
+  .app-actions .app-store-link img {
+    height: 2.65rem;
+  }
+  .app-gallery {
+    grid-template-columns: 1fr;
+    gap: 3rem;
+    max-width: 340px;
+    padding-inline: 1rem;
+  }
+  .app-questions {
+    padding-bottom: 5rem;
+    gap: 1rem;
+  }
+  .app-hero .honey-link {
+    padding-inline: 0.8rem;
+    font-size: 0.92rem;
+  }
+  .app-site .story-nav div {
+    gap: 0.35rem;
+  }
+}

@@ -21,13 +21,6 @@ export function useUserBook(store: UserBookStore) {
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
 
-const pillClass = (active: boolean) =>
-  `focus-ring min-h-10 cursor-pointer rounded-lg text-sm font-semibold shadow-sm transition-[background-color,scale,opacity] duration-150 active:scale-[0.96] ${
-    active
-      ? "bg-primary text-primary-foreground hover:bg-primary/90"
-      : "bg-accent text-accent-foreground hover:bg-accent/80"
-  }`;
-
 export const BookActionRow: FC<{ store: UserBookStore }> = ({ store }) => {
   const { view, pending } = useUserBook(store);
   const [open, setOpen] = useState(false);
@@ -60,7 +53,7 @@ export const BookActionRow: FC<{ store: UserBookStore }> = ({ store }) => {
           aria-haspopup="listbox"
           aria-expanded={open ? "true" : "false"}
           aria-busy={busy ? "true" : "false"}
-          class={`${pillClass(!!status)} px-4 py-2 ${busy ? "opacity-80" : ""}`}
+          class={`btn btn-outline ${status ? "is-selected" : ""} ${busy ? "opacity-80" : ""}`}
           onClick={() => setOpen((o) => !o)}
         >
           <span class="flex items-center gap-1.5 capitalize">
@@ -85,7 +78,7 @@ export const BookActionRow: FC<{ store: UserBookStore }> = ({ store }) => {
                   aria-selected={selected ? "true" : "false"}
                   class={`focus-ring relative my-0.5 min-h-10 w-full cursor-pointer rounded-[4px] px-3 py-2 text-left text-sm ${
                     selected
-                      ? "bg-primary text-primary-foreground"
+                      ? "bg-[var(--butter)] font-semibold text-foreground"
                       : "text-foreground hover:bg-muted"
                   }`}
                   onClick={() => {
@@ -109,7 +102,7 @@ export const BookActionRow: FC<{ store: UserBookStore }> = ({ store }) => {
       <button
         type="button"
         aria-pressed={view?.owned ? "true" : "false"}
-        class={`${pillClass(!!view?.owned)} px-3 py-2`}
+        class="btn btn-outline"
         onClick={() => void store.update({ owned: !view?.owned })}
       >
         <span class="flex items-center gap-1.5">

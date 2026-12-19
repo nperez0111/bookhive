@@ -8,6 +8,8 @@ import { createStorage, type Storage } from "unstorage";
 
 import sqliteKv, { createSharedKvDb } from "../sqlite-kv";
 import { withTimeout } from "../lib/semaphore";
+import { env } from "../env";
+import type { AppEnv } from "../context";
 import { anonPageCache, getPageCacheMemoryStats } from "./anon-page-cache";
 
 let kv: Storage;
@@ -16,6 +18,42 @@ beforeEach(() => {
   // The real driver, not unstorage's memory one: freshness reads `getMeta().mtime`, which the memory driver never returns.
   const { db } = createSharedKvDb(":memory:");
   kv = createStorage({ driver: sqliteKv({ table: "page_cache", db }) });
+});
+
+it("shares marketing HTML across campaign URLs without swallowing redirects or asset changes", async () => {
+  const app = new Hono<AppEnv>();
+  let stylesheet = "/assets/marketing-shared-first.css";
+  app.use("/", async (c, next) => {
+    c.set("assetUrls", { css: [], js: [], pageCss: { "marketing-shared": stylesheet } });
+    await next();
+  });
+  app.use("/", anonPageCache(kv));
+  app.get("/", (c) => {
+    if (new URL(c.req.url).hostname === "app.bookhive.buzz" || c.req.query("app")) {
+      return c.redirect("/app");
+    }
+    if (c.req.header("Cookie") === "sid=test") return c.redirect("/home");
+    return c.html(`<link rel="stylesheet" href="${stylesheet}">`);
+  });
+  const origin = new URL(env.PUBLIC_URL).origin;
+  expect((await app.request(`${origin}/`)).headers.get("x-page-cache")).toBe("miss");
+  expect((await app.request(`${origin}/?utm_source=newsletter`)).headers.get("x-page-cache")).toBe(
+    "hit",
+  );
+  expect((await app.request(`${origin}/?app=1`)).headers.get("location")).toBe("/app");
+  expect((await app.request("https://app.bookhive.buzz/")).headers.get("location")).toBe("/app");
+  const signedIn = await app.request(`${origin}/`, { headers: { Cookie: "sid=test" } });
+  expect(signedIn.headers.get("location")).toBe("/home");
+  expect(signedIn.headers.get("cache-control")).toBe("private, no-store");
+  expect(
+    (await app.request(`${origin}/`, { headers: { Authorization: "Bearer ignored" } })).headers.get(
+      "x-page-cache",
+    ),
+  ).toBeNull();
+  stylesheet = "/assets/marketing-shared-next.css";
+  const nextBuild = await app.request(`${origin}/`);
+  expect(nextBuild.headers.get("x-page-cache")).toBe("miss");
+  expect(await nextBuild.text()).toContain(stylesheet);
 });
 
 describe("anonPageCache negotiated representations", () => {

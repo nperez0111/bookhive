@@ -343,11 +343,8 @@ export const SearchPalette: FC<{
                             onKeyDown={(e) =>
                               handleStatusKeyDown(e as unknown as KeyboardEvent, btnIndex)
                             }
-                            class={`rounded px-2 py-1 text-[11px] font-medium transition-colors border max-sm:w-24 max-sm:min-h-8 max-sm:px-1 ${
-                              isActive
-                                ? "bg-primary text-primary-foreground border-primary"
-                                : "border-border text-muted-foreground hover:border-primary hover:text-primary bg-transparent"
-                            } ${isPending ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+                            aria-pressed={isActive ? "true" : "false"}
+                            class="btn btn-outline btn-sm max-sm:w-28"
                             title={isActive ? `Remove "${label}" status` : `Mark as "${label}"`}
                           >
                             {label}

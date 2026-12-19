@@ -41,8 +41,10 @@ stamped **after** the fetch resolves, so a slow fetch isn't born stale.
 - `data/getLanguages.ts`'s `getAvailableLanguages` — a full `GROUP BY` over the 356k-row / 1.62 GB
   `hive_book`, awaited by `resolveLanguage` on the request path of five routes. Its KV key carries
   a version suffix (`authors:stats:v1:` does the same) since nothing sweeps non-`page:` keys.
-- `data/landingHighlights.ts` — `/`'s trending + recent lists. `/` isn't in the anon page cache's
-  prefixes, so this is the only thing in front of it.
+- `data/landingHighlights.ts` — `/`'s trending + recent lists, including on cold HTML-cache fills.
+  Recent rows select only the fields used by the preview. The render uses the public profile
+  cache for names, avatars and handles; it doesn't run a second DID resolution batch. Without
+  a usable handle, the activity links use the DID.
 - `data/activeUsers.ts` / `data/communityStats.ts` — `/`'s distinct reader count and community
   totals. The inner reader count uses a 24h TTL / 1h revalidate; the combined aggregate uses a 7d
   TTL / 24h revalidate and returns `null` on a cold failure so the marketing page can omit the
@@ -115,11 +117,11 @@ asserts the plans.
 
 The November 7 speed audit measured the landing page's recent-activity query at 5,561ms:
 joining first chose `idx_user_book_hive_feed` and sorted the whole library before LIMIT 10.
-`landingHighlights.ts` now selects the newest user-book page in a limited subquery before
-the LEFT JOIN, using existing `idx_user_book_created_at`. Keep both creation-date/URI ordering
-terms in the inner and outer queries, and keep unmatched catalogue rows. The new query's
-read-only production check returned ten rows in 5ms; this is a single warmed comparison, not
-an end-to-end latency guarantee. SWR remains useful but cannot make synchronous refresh SQL
+`landingHighlights.ts` scans just the newest 500 URI/reader pairs using `idx_user_book_created_at`.
+The scrolling landing preview selects up to three books per reader for the first ten distinct
+readers so bulk imports cannot monopolize the list or increase profile fan-out. Only those URIs
+are hydrated with the catalogue LEFT JOIN. Keep creation-date/URI ordering in both queries and
+keep unmatched catalogue rows. SWR remains useful but cannot make synchronous refresh SQL
 nonblocking. No new index or cache policy is needed.
 
 ## Catalogue pages and author recommendations select IDs before hydrating full rows
@@ -240,8 +242,14 @@ their real transports and SQLite busy waits.
 
 ## Anonymous page cache (`src/middleware/anon-page-cache.ts`)
 
-Serves GET requests without a `sid` cookie on `/books/*`, `/explore*`, `/authors/*` from KV
+Serves GET requests without a `sid` cookie on `/`, `/books/*`, `/explore*`, `/authors/*` from KV
 (gzipped HTML, 1h TTL). Prod-only.
+
+On the configured public hostname, anonymous `/` requests share one HTML entry per build,
+including campaign URLs (the rendered URL metadata uses `PUBLIC_URL`). The build SHA and
+stylesheet URLs in the key prevent an origin hit from serving old HTML after deployment. Session
+cookies, Authorization, the app hostname and a nonempty `?app=` bypass the marketing entry.
+Both redirects are private/no-store.
 
 New entries carry one weak `page-v1` ETag derived from their stored gzip bytes. Conditional hits
 can return a bodyless 304 before decompression; clients negotiating gzip receive the stored
@@ -310,7 +318,8 @@ cookies and Authorization headers without changing origin TTLs or query keys.
 
 The asset-URL middleware in `src/app.ts` adds `Link` preload headers for successful anonymous
 public GET HTML when a production manifest is present. `getAssetPreloadLinks` in `lib/manifest.ts`
-allows only shared `/assets/` paths, deduplicates hints, and skips CSS already inlined by Layout.
+allows only same-origin `/assets/` paths, deduplicates hints, and skips CSS already inlined by Layout.
+For `/` and `/app`, it hints their external stylesheets and skips the shared hydration script.
 Cloudflare Early Hints must be enabled to emit these as 103s. Its hint cache ignores query strings,
 so never add per-user or query-dependent resources. Session/Authorization/Set-Cookie responses,
 errors, non-HTML, development, and private routes do not seed hints. This does not change body

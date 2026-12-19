@@ -25,10 +25,7 @@ export const Modal = ({
       />
       <div className="invisible fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 scale-75 opacity-0 transition-[scale,opacity] duration-200 peer-checked:visible peer-checked:scale-100 peer-checked:opacity-100">
         <div className="relative w-full min-w-md rounded-lg bg-card p-6 shadow-lg">
-          <label
-            htmlFor={`modal-${id}`}
-            className="absolute top-4 right-4 h-6 w-6 cursor-pointer rounded-full text-center text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
+          <label htmlFor={`modal-${id}`} className="icon-action absolute top-2 right-2 inline-flex">
             ✕
           </label>
           {children}

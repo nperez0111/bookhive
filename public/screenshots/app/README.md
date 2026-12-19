@@ -37,5 +37,6 @@ cwebp -preset picture -q 80 -m 6 NAME.png -o NAME.webp
 ```
 
 Combined WebP payload is approximately 369 KiB (378,332 bytes) for both theme sets.
-Only Home variants are eager/high-priority; below-the-fold images are lazy. Existing legacy screenshot
-assets are retained to avoid deleting unrelated material, but `/app` no longer uses them.
+Each capture starts loading only when its active theme is visible in the viewport. The iPhone
+Home capture on `/app` is high-priority once visible. Without JavaScript, the light capture
+uses native lazy loading.

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 500" stroke="#3b2519" stroke-linecap="round" stroke-linejoin="round" stroke-width="5" fill="none">
+  <defs>
+    <!-- Point-up cells share their long edges. -->
+    <path id="cell" d="M-10-132Q0-138 10-132L108-75Q118-69 118-58V58Q118 69 108 75L10 132Q0 138-10 132L-108 75Q-118 69-118 58V-58Q-118-69-108-75Z"/>
+    <g id="nook">
+      <use href="#cell" fill="#ffca3c" stroke-width="6"/>
+      <use href="#cell" transform="scale(.835)" fill="#ffedbc" stroke-width="5.5"/>
+      <path d="M-96 30v-79q0-5 7-10l82-48q7-4 14 0l82 48 7 9-94-41-83 48v73Z" fill="#f5d490" stroke="none"/>
+      <path d="M-98 42H98v9q0 7-8 12H-90q-8-5-8-12Z" fill="#df924e"/>
+    </g>
+    <g id="reader">
+      <path d="M-38 28C-106 28-92-31-45 3M38 28C106 28 92-31 45 3" fill="#d5efeb"/>
+      <path d="M-15-35q-2-22-21-26m51 26q2-22 21-26"/>
+      <circle cx="-36" cy="-61" r="3" fill="#3b2519"/><circle cx="36" cy="-61" r="3" fill="#3b2519"/>
+      <ellipse rx="47" ry="42" fill="#ffca3c"/>
+      <path d="M-34 7h8m52 0h8" stroke="#f19162" stroke-width="8"/>
+      <path d="M-6 5Q0 12 6 5" stroke-width="3.5"/>
+    </g>
+    <g id="eyes"><path d="M-17-7v6m34-6v6" stroke-width="7"/></g>
+    <g id="book">
+      <path d="M-50 14Q-24 10 0 27Q24 10 50 14L45 54H-45Z" fill="#fff7de" stroke-width="4"/>
+      <path fill="currentColor" d="M-57 22Q-27 21 0 35Q27 21 57 22L49 65Q25 65 0 76Q-25 65-49 65ZM0 35V75"/>
+      <path d="M-53 40l8 3m98-3-8 3" stroke-width="14"/>
+    </g>
+    <g id="shelf">
+      <rect x="-94" y="-21" width="19" height="63" rx="3" fill="#78ada3"/>
+      <rect x="-75" y="-8" width="17" height="50" rx="3" fill="#eb916c"/>
+      <path d="M-91-10h13" stroke-width="3"/>
+    </g>
+  </defs>
+  <ellipse cx="320" cy="481" rx="215" ry="9" fill="#c68c39" opacity=".17" stroke="none"/>
+  <use href="#nook" x="320" y="144"/>
+  <use href="#nook" x="202" y="348"/>
+  <use href="#nook" x="438" y="348"/>
+  <g transform="translate(320 144)">
+    <use href="#shelf"/><use href="#shelf" transform="scale(-1 1)"/>
+    <use href="#reader"/><use href="#eyes"/>
+    <g stroke-width="3.5"><circle cx="-20" cy="-6" r="16"/><circle cx="20" cy="-6" r="16"/><path d="M-4-6q4-3 8 0"/></g>
+    <use href="#book" color="#70aaa1"/>
+  </g>
+  <g transform="translate(202 348) rotate(7)">
+    <use href="#reader"/>
+    <path d="M-24-2q7-10 14 0m20 0q7-10 14 0"/>
+    <use href="#book" color="#ed8e69"/>
+  </g>
+  <g transform="translate(438 348) rotate(-7)">
+    <use href="#reader"/><use href="#eyes"/>
+    <use href="#book" color="#9eb578"/>
+  </g>
+</svg>

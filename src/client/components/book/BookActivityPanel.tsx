@@ -12,6 +12,7 @@ import {
 } from "./userBookStore";
 import { ProgressMeter } from "../../../pages/components/ProgressMeter";
 import { TimeAgo } from "../../../pages/components/TimeAgo";
+import { ChevronDown } from "../../../pages/components/icons";
 
 type Draft = {
   review: string;
@@ -61,6 +62,48 @@ function derivedPercent(d: Draft): number | null {
 }
 
 const inputClass = "input focus-ring w-20 px-2 py-1.5 text-sm";
+
+const ProgressNumber: FC<{
+  id: string;
+  label: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  percent?: boolean;
+}> = ({ id, label, value, placeholder, onChange, percent }) => {
+  const field = useRef<HTMLInputElement>(null);
+  const step = (up: boolean) => {
+    const input = field.current;
+    if (!input) return;
+    if (up) input.stepUp();
+    else input.stepDown();
+    if (input.value !== value) onChange(input.value);
+  };
+  return (
+    <span class="progress-number">
+      <input
+        ref={field}
+        id={id}
+        type="number"
+        min={percent ? 0 : 1}
+        max={percent ? 100 : undefined}
+        aria-label={label}
+        class={inputClass}
+        placeholder={placeholder}
+        value={value}
+        onInput={(e) => onChange((e.target as HTMLInputElement).value)}
+      />
+      <span class="progress-arrows">
+        <button type="button" aria-label={`Increase ${label}`} onClick={() => step(true)}>
+          <ChevronDown class="size-4 rotate-180" />
+        </button>
+        <button type="button" aria-label={`Decrease ${label}`} onClick={() => step(false)}>
+          <ChevronDown class="size-4" />
+        </button>
+      </span>
+    </span>
+  );
+};
 const dateClass =
   "focus-ring min-h-10 min-w-0 rounded-md border border-border bg-card px-2 py-1.5 text-sm tabular-nums text-foreground shadow-sm";
 
@@ -74,11 +117,7 @@ export const BookUserTimestamp: FC<{ store: UserBookStore }> = ({ store }) => {
       {error && (
         <p role="alert" class="mb-3 flex items-center gap-3 text-sm text-destructive">
           <span style={{ textWrap: "pretty" }}>{error}</span>
-          <button
-            type="button"
-            class="cursor-pointer underline underline-offset-2 hover:no-underline"
-            onClick={() => store.dismissError()}
-          >
+          <button type="button" class="btn btn-ghost btn-sm" onClick={() => store.dismissError()}>
             Dismiss
           </button>
         </p>
@@ -261,29 +300,24 @@ export const BookActivityPanel: FC<{ store: UserBookStore; props: BookActionsPro
                   <label class="text-sm text-muted-foreground" htmlFor="progress-current-page">
                     Page
                   </label>
-                  <input
+                  <ProgressNumber
                     id="progress-current-page"
-                    type="number"
-                    min={1}
-                    class={inputClass}
+                    label="Current page"
                     placeholder="0"
                     value={draft.currentPage}
-                    onInput={(e) => edit("currentPage", (e.target as HTMLInputElement).value)}
+                    onChange={(v) => edit("currentPage", v)}
                   />
                   <span class="text-muted-foreground">/</span>
-                  <input
+                  <ProgressNumber
                     id="progress-total-pages"
-                    aria-label="Total pages"
-                    type="number"
-                    min={1}
-                    class={inputClass}
+                    label="Total pages"
                     placeholder="Total"
                     value={draft.totalPages}
-                    onInput={(e) => edit("totalPages", (e.target as HTMLInputElement).value)}
+                    onChange={(v) => edit("totalPages", v)}
                   />
                 </div>
                 <details class="mt-3">
-                  <summary class="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
+                  <summary class="min-h-10 content-center cursor-pointer text-sm text-muted-foreground hover:text-foreground">
                     More options (chapters, manual %)
                   </summary>
                   <div class="mt-3 space-y-3">
@@ -294,42 +328,33 @@ export const BookActivityPanel: FC<{ store: UserBookStore; props: BookActionsPro
                       >
                         Chapter
                       </label>
-                      <input
+                      <ProgressNumber
                         id="progress-current-chapter"
-                        type="number"
-                        min={1}
-                        class={inputClass}
+                        label="Current chapter"
                         placeholder="0"
                         value={draft.currentChapter}
-                        onInput={(e) =>
-                          edit("currentChapter", (e.target as HTMLInputElement).value)
-                        }
+                        onChange={(v) => edit("currentChapter", v)}
                       />
                       <span class="text-muted-foreground">/</span>
-                      <input
+                      <ProgressNumber
                         id="progress-total-chapters"
-                        aria-label="Total chapters"
-                        type="number"
-                        min={1}
-                        class={inputClass}
+                        label="Total chapters"
                         placeholder="Total"
                         value={draft.totalChapters}
-                        onInput={(e) => edit("totalChapters", (e.target as HTMLInputElement).value)}
+                        onChange={(v) => edit("totalChapters", v)}
                       />
                     </div>
                     <div class="flex items-center gap-2">
                       <label class="text-sm text-muted-foreground" htmlFor="progress-percent">
                         Percent
                       </label>
-                      <input
+                      <ProgressNumber
                         id="progress-percent"
-                        type="number"
-                        min={0}
-                        max={100}
-                        class={inputClass}
+                        label="Percent"
+                        percent
                         placeholder="Auto"
                         value={draft.percent}
-                        onInput={(e) => edit("percent", (e.target as HTMLInputElement).value)}
+                        onChange={(v) => edit("percent", v)}
                       />
                       <span class="text-xs text-muted-foreground">
                         Auto-fills from pages or chapters
@@ -376,7 +401,7 @@ export const BookActivityPanel: FC<{ store: UserBookStore; props: BookActionsPro
           <div class="flex items-center gap-3">
             <button
               type="submit"
-              class="btn btn-primary w-full transition-[scale] duration-150 active:scale-[0.96] sm:w-auto"
+              class="btn btn-primary w-full sm:w-auto"
               aria-busy={pending > 0 ? "true" : "false"}
             >
               {pending > 0 ? "Saving…" : "Save"}
@@ -418,7 +443,7 @@ export const BookActivityPanel: FC<{ store: UserBookStore; props: BookActionsPro
         <div class="border-t border-border pt-4">
           <button
             type="button"
-            class="min-h-10 inline-flex items-center cursor-pointer text-xs text-muted-foreground hover:text-destructive"
+            class="btn btn-danger btn-sm"
             onClick={() => dialogRef.current?.showModal()}
           >
             Remove from library

@@ -51,19 +51,27 @@ test("app landing preserves the App Store destination and accessible no-JS discl
 
 test("both theme variants have genuine WebP sources, PNG fallbacks and matching dimensions", async () => {
   const html = await render();
-  const pictures = [...html.matchAll(/<picture\b[^>]*>(.*?)<\/picture>/g)];
+  const fallbacks = [...html.matchAll(/<noscript>(.*?)<\/noscript>/g)]
+    .map(([, content]) => content)
+    .join("");
+  const active = html.replace(/<noscript>.*?<\/noscript>/g, "");
+  const pictures = [...active.matchAll(/<picture\b[^>]*>(.*?)<\/picture>/g)];
   expect(pictures).toHaveLength(14);
-  expect(html.match(/class="app-screenshot-light"/g)).toHaveLength(7);
-  expect(html.match(/class="app-screenshot-dark"/g)).toHaveLength(7);
+  expect(fallbacks.match(/class="app-screenshot-light"/g)).toHaveLength(7);
+  expect(fallbacks).not.toContain('class="app-screenshot-dark"');
   let webpBytes = 0;
   for (const [, picture] of pictures) {
     const image = picture!.match(
-      /src="(\/screenshots\/app\/([\w-]+-20261117)\.png)".*?alt="([^"]+)".*?width="(\d+)".*?height="(\d+)"/,
+      /data-src="(\/screenshots\/app\/([\w-]+-20261117)\.png)".*?alt="([^"]+)".*?width="(\d+)".*?height="(\d+)"/,
     );
     expect(image).not.toBeNull();
     const [, path, name, alt, width, height] = image!;
     expect(alt!.length).toBeGreaterThan(30);
-    expect(picture).toContain(`type="image/webp" srcset="/screenshots/app/${name}.webp"`);
+    expect(picture).toContain(`type="image/webp" data-srcset="/screenshots/app/${name}.webp"`);
+    if (!name!.endsWith("-dark-20261117")) {
+      expect(fallbacks).toContain(`type="image/webp" srcset="/screenshots/app/${name}.webp"`);
+      expect(fallbacks).toContain(`src="${path}"`);
+    }
     const png = Bun.file(new URL(`../../public${path}`, import.meta.url));
     const header = new DataView(await png.arrayBuffer());
     expect(header.getUint32(16)).toBe(Number(width));
@@ -73,30 +81,30 @@ test("both theme variants have genuine WebP sources, PNG fallbacks and matching 
     webpBytes += webp.size;
   }
   expect(webpBytes).toBeLessThan(500_000);
-  expect(html).not.toContain("/screenshots/home-screen");
 });
 
-test("only the hero screenshot loads eagerly with high priority", async () => {
+test("screenshot URLs stay dormant until visible, with priority reserved for the hero", async () => {
   const html = await render();
-  expect(html.match(/loading="eager"/g)).toHaveLength(2);
-  expect(html.match(/fetchpriority="high"/g)).toHaveLength(2);
-  expect(html.match(/loading="lazy"/g)).toHaveLength(12);
+  const active = html.replace(/<noscript>.*?<\/noscript>/g, "");
+  expect(active.match(/data-viewport-screenshot=""/g)).toHaveLength(14);
+  expect(active.match(/\bdata-srcset="\/screenshots\/app\//g)).toHaveLength(14);
+  expect(active.match(/\bdata-src="\/screenshots\/app\//g)).toHaveLength(14);
+  expect(active).not.toMatch(/ src(?:set)?="\/screenshots\/app\//);
+  expect(active.match(/fetchpriority="high"/g)).toHaveLength(2);
+  expect(html.match(/loading="lazy"/g)).toHaveLength(7);
 });
 
-test("the editorial landing owns its landmarks, anchor navigation and shared theme control", async () => {
+test("the illustrated landing owns its landmarks, anchor navigation and shared theme control", async () => {
   const html = await render();
   expect(html.match(/<header\b/g)).toHaveLength(1);
   expect(html.match(/<main\b/g)).toHaveLength(1);
   expect(html).toContain('aria-label="App overview"');
-  expect(html).not.toContain('href="#on-ipad"');
-  expect(html.match(/href="#inside-the-app"/g)).toHaveLength(1);
-  expect(html).toContain('id="on-ipad"');
+  expect(html.match(/<footer\b/g)).toHaveLength(1);
+  for (const id of ["inside-the-app", "on-ipad", "questions", "download"]) {
+    expect(html).toContain(`href="#${id}"`);
+    expect(html.match(new RegExp(`id="${id}"`, "g"))).toHaveLength(1);
+  }
   expect(html).toContain('aria-label="Toggle dark mode"');
   expect(html).toContain("localStorage.setItem");
-  const css = html.match(/<style>(.*?)<\/style>/s)?.[1];
-  expect(css).toContain(".dark .app-site");
-  expect(css).toContain(".app-landing > section + section");
-  expect(css).not.toContain("&gt;");
-  expect(css).not.toContain("@import");
-  expect(css).toContain("prefers-reduced-motion");
+  expect(html).not.toContain("<style>");
 });

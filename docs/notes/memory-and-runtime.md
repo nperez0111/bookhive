@@ -222,7 +222,9 @@ not suppress client-disconnect signals or replace the cooperative preparation de
 ## Bounded read materialization and statement lifetimes
 
 Shelf directory previews select at most ten item IDs per shelf before catalogue hydration,
-instead of loading every membership and discarding most in JavaScript. Metadata editing avoids
+instead of loading every membership and discarding most in JavaScript. Profiles and book
+details use the same indexed selection for four items per shelf, scoped to six visible
+profile shelves or the first twelve matching shelves on book detail. Metadata editing avoids
 items entirely. Migration 035 adds the covering preview index; counts and complete ranked shelf
 reads remain unchanged. XRPC profile projections omit unused catalogue metadata and record
 columns, but retain all public descriptions, reviews and reading history and the existing

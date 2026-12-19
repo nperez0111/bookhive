@@ -1,0 +1,26 @@
+.auth-form h2 {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.auth-bee {
+  margin: auto auto -1.35rem;
+  position: relative;
+  z-index: 1;
+}
+.card.auth-form {
+  padding-top: 2.5rem;
+}
+.dark .auth-bee {
+  filter: drop-shadow(0 0 1px #fff1bd) drop-shadow(0 0 1px #fff1bd80);
+}
+
+actor-typeahead {
+  --color-background: var(--card);
+  --color-border: var(--border);
+  --color-shadow: #000000;
+  --color-hover: var(--muted);
+  --color-avatar-fallback: var(--muted);
+  --radius: 8px;
+  --padding-menu: 4px;
+}

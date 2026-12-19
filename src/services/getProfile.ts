@@ -51,10 +51,13 @@ export async function getProfiles({
   ctx,
   dids,
   publicOnly,
+  waitForRefresh = true,
 }: {
   ctx: ProfileContext;
   dids: string[];
   publicOnly?: boolean;
+  /** Decorative callers can use cached profiles while the shared fetch runs. */
+  waitForRefresh?: boolean;
 }): Promise<ProfileViewDetailed[]> {
   dids = Array.from(new Set(dids));
   if (dids.length === 0) return [];
@@ -160,6 +163,10 @@ export async function getProfiles({
         .finally(() => pending.delete(entry.key));
       pending.set(entry.key, result);
     }
+  }
+
+  if (!waitForRefresh) {
+    return entries.flatMap(({ value }) => (value ? [value] : []));
   }
 
   // Usable stale profiles never wait. Invalid handles join verified repair, but

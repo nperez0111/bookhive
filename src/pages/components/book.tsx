@@ -7,6 +7,32 @@ import { listProfileBooks } from "../../data/userShelves";
 
 const NO_BOOKS_FOUND = <p className="text-center text-lg">No books in this list</p>;
 
+function ProfileGrid({ books }: { books: ShelfBook[] }) {
+  const grid = (items: ShelfBook[]) => (
+    <ul class="reader-covers">
+      {items.map((book) => (
+        <li class="min-w-0">
+          <BookCard variant="dense" showAuthor book={normalizeBookData(book)} />
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <>
+      {grid(books.slice(0, 8))}
+      {books.length > 8 && (
+        <details class="reader-more">
+          <summary class="cursor-pointer py-3 font-semibold text-primary">
+            <span>Show all {books.length} books</span>
+            <span>Show fewer books</span>
+          </summary>
+          {grid(books.slice(8))}
+        </details>
+      )}
+    </>
+  );
+}
+
 export const BookList: FC<{
   books?: ShelfBook[];
   fallback?: Child;
@@ -46,122 +72,74 @@ export const BookList: FC<{
 
   return (
     // `overflow-clip-margin` lets the w-48 book tooltips overhang the grid edge without this panel propagating horizontal scrollable overflow.
-    <div class="relative overflow-x-clip [overflow-clip-margin:5rem] rounded-lg bg-card pb-16">
+    <div class="reader-books relative overflow-x-clip [overflow-clip-margin:5rem]">
       <input
         type="radio"
         id="tab-read"
         name="tabs"
-        class="peer/read hidden"
+        class="peer/read sr-only"
+        disabled={!readBooks.length}
         checked={defaultTab === "read" || undefined}
       />
       <input
         type="radio"
         id="tab-want"
         name="tabs"
-        class="peer/want hidden"
+        class="peer/want sr-only"
+        disabled={!wantBooks.length}
         checked={defaultTab === "want" || undefined}
       />
       <input
         type="radio"
         id="tab-reading"
         name="tabs"
-        class="peer/reading hidden"
+        class="peer/reading sr-only"
+        disabled={!readingBooks.length}
         checked={defaultTab === "reading" || undefined}
       />
 
-      <div class="mb-4 border-b border-border peer-checked/read:[&_label[for='tab-read']]:border-primary peer-checked/read:[&_label[for='tab-read']]:text-primary peer-checked/reading:[&_label[for='tab-reading']]:border-primary peer-checked/reading:[&_label[for='tab-reading']]:text-primary peer-checked/want:[&_label[for='tab-want']]:border-primary peer-checked/want:[&_label[for='tab-want']]:text-primary">
-        <ul class="-mb-px flex flex-wrap text-center text-sm font-medium" role="tablist">
-          {readingBooks.length > 0 && (
-            <li class="me-2" role="presentation">
-              <label
-                for="tab-reading"
-                role="tab"
-                aria-selected={defaultTab === "reading" ? "true" : "false"}
-                aria-controls="tab-reading-panel"
-                class="inline-block cursor-pointer rounded-t-lg border-b-2 border-transparent p-4 text-xl text-muted-foreground select-none transition-[color,border-color] duration-150 hover:border-border hover:text-foreground"
-              >
-                Reading{" "}
-                <span class="text-base text-muted-foreground/70 tabular-nums">
-                  {readingBooks.length}
-                </span>
-              </label>
-            </li>
-          )}
-          {wantBooks.length > 0 && (
-            <li class="me-2" role="presentation">
-              <label
-                for="tab-want"
-                role="tab"
-                aria-selected={defaultTab === "want" ? "true" : "false"}
-                aria-controls="tab-want-panel"
-                class="inline-block cursor-pointer rounded-t-lg border-b-2 border-transparent p-4 text-xl text-muted-foreground select-none transition-[color,border-color] duration-150 hover:border-border hover:text-foreground"
-              >
-                Want to Read{" "}
-                <span class="text-base text-muted-foreground/70 tabular-nums">
-                  {wantBooks.length}
-                </span>
-              </label>
-            </li>
-          )}
-          {readBooks.length > 0 && (
-            <li class="me-2" role="presentation">
-              <label
-                for="tab-read"
-                role="tab"
-                aria-selected={defaultTab === "read" ? "true" : "false"}
-                aria-controls="tab-read-panel"
-                class="inline-block cursor-pointer rounded-t-lg border-b-2 border-transparent p-4 text-xl text-muted-foreground select-none transition-[color,border-color] duration-150 hover:border-border hover:text-foreground"
-              >
-                Read{" "}
-                <span class="text-base text-muted-foreground/70 tabular-nums">
-                  {readBooks.length}
-                </span>
-              </label>
-            </li>
-          )}
-        </ul>
+      <div class="reader-tabs">
+        {[
+          { id: "reading", label: "Reading", count: readingBooks.length },
+          { id: "want", label: "Want to Read", count: wantBooks.length },
+          { id: "read", label: "Read", count: readBooks.length },
+        ]
+          .filter((tab) => tab.count)
+          .map(({ id, label, count }) => (
+            <label for={`tab-${id}`} id={`label-${id}`}>
+              {label} <span class="text-sm tabular-nums">{count}</span>
+            </label>
+          ))}
       </div>
 
       {readBooks.length > 0 && (
         <div
           id="tab-read-panel"
-          role="tabpanel"
-          aria-labelledby="tab-read"
-          class="mt-8 px-4 hidden peer-checked/read:block"
+          role="region"
+          aria-labelledby="label-read"
+          class="mt-5 hidden peer-checked/read:block"
         >
-          <ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {readBooks.map((book) => (
-              <BookCard variant="dense" book={normalizeBookData(book)} />
-            ))}
-          </ul>
+          <ProfileGrid books={readBooks} />
         </div>
       )}
       {readingBooks.length > 0 && (
         <div
           id="tab-reading-panel"
-          role="tabpanel"
-          aria-labelledby="tab-reading"
-          class="mt-8 px-4 hidden peer-checked/reading:block"
+          role="region"
+          aria-labelledby="label-reading"
+          class="mt-5 hidden peer-checked/reading:block"
         >
-          <ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {readingBooks.map((book) => (
-              <BookCard variant="dense" book={normalizeBookData(book)} />
-            ))}
-          </ul>
+          <ProfileGrid books={readingBooks} />
         </div>
       )}
       {wantBooks.length > 0 && (
         <div
           id="tab-want-panel"
-          role="tabpanel"
-          aria-labelledby="tab-want"
-          class="mt-8 px-4 hidden peer-checked/want:block"
+          role="region"
+          aria-labelledby="label-want"
+          class="mt-5 hidden peer-checked/want:block"
         >
-          <ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {wantBooks.map((book) => (
-              <BookCard variant="dense" book={normalizeBookData(book)} />
-            ))}
-          </ul>
+          <ProfileGrid books={wantBooks} />
         </div>
       )}
     </div>

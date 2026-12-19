@@ -190,7 +190,7 @@ another response's cookie or error context. Authentication has its own caller st
 - `/privacy-policy` → `src/pages/privacy-policy.tsx`
 - `/legal` → `src/pages/terms.tsx`
 - `/pds` → `src/pages/pds.tsx` (redirects to `/` if PDS disabled); repository enumeration and profile reads use bounded SWR caches — `data-and-caching.md`
-- `/` → `src/pages/marketing.tsx` — landing for signed-out visitors; loads SWR-cached highlights (`src/data/landingHighlights.ts`) and community totals (`src/data/communityStats.ts`); **302s to `/home` when the `sid` cookie is present**, which is why `Vary: Cookie` matters on this route
+- `/` → `src/pages/marketing.tsx` — anonymous HTML is cached in production; fills use SWR-cached highlights (`src/data/landingHighlights.ts`) and community totals (`src/data/communityStats.ts`). A valid session redirects to `/home`; a nonempty `?app=` or the app hostname redirects to `/app`. See `data-and-caching.md` for the cache key and bypasses.
 - `/images/*` → signing reverse-proxy to **imgproxy** (`src/routes/imageProxy.ts`). Three route shapes:
   - `/images/books/:hiveId?w=N` — ID-keyed canonical (preferred). Helpers: `coverImageUrl`, `avatarImageUrl`
   - `/images/avatars/:did?s=N` — ID-keyed avatar
@@ -250,13 +250,14 @@ OAuth handle resolution.
   after buzz recovery (both errors are retained if buzzes also fail); failed book scans never
   proceed to buzz recovery. See `domain-rules-and-write-paths.md`.
 - `/profile` → redirects to the resolved usable handle, with DID fallback on invalid/unavailable identity
-- `/profile/:handle` → `src/pages/profile.tsx` — profile, shelves, follow counts, lists, genre stats
+- `/profile/:handle` → `src/pages/profile.tsx` — profile, up to six shelf previews with four recent covers each, follow counts, lists, genre stats
 - `/profile/:handle/image` → redirect to avatar
 - `/profile/:handle/stats` → redirect to current year; `/profile/:handle/stats/:year` → `src/pages/readingStats.tsx`
 
 ### `src/routes/books.tsx` (mounted at `/books`)
 
 - GET `/:hiveId` → `src/pages/bookInfo.tsx` — book detail. `hiveId` must match `^bk_[A-Za-z0-9]+$`. Stale books (>30d) queued for enrichment; `?force-refresh=true` enriches inline with 15s ceiling
+  - Shelf cards use cached public owner profiles and fall back to DID links while a bounded profile refresh runs outside the response path.
 - DELETE `/:hiveId` → delete book from PDS + DB
 - POST `/` → add/update book (zValidator form). Answers `{ success, userBook: UserBookView }` when `Accept` includes `application/json`, otherwise a 302 back to the book (the no-JS path)
 - GET `/:hiveId/comments` → `src/pages/comments.tsx`

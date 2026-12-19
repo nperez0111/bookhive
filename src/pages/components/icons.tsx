@@ -245,3 +245,14 @@ export const Rss: FC<{ class?: string }> = ({ class: className }) => (
     <path d="M6.18 15.64a2.18 2.18 0 0 1 2.18 2.18C8.36 19.01 7.38 20 6.18 20C4.98 20 4 19.01 4 17.82a2.18 2.18 0 0 1 2.18-2.18M4 4.44A15.56 15.56 0 0 1 19.56 20h-2.83A12.73 12.73 0 0 0 4 7.27V4.44m0 5.66a9.9 9.9 0 0 1 9.9 9.9h-2.83A7.07 7.07 0 0 0 4 12.93V10.1z" />
   </SolidIcon>
 );
+export const House: FC<IconProps> = (props) => (
+  <Icon {...props}>
+    <path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z" />
+  </Icon>
+);
+export const Compass: FC<IconProps> = (props) => (
+  <Icon {...props}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="m16.5 7.5-3 6-6 3 3-6Z" />
+  </Icon>
+);

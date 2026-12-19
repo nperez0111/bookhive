@@ -269,6 +269,9 @@ export default defineConfig(({ command }): any => ({
     rolldownOptions: {
       input: {
         client: "src/client/index.tsx",
+        "marketing-shared": "src/marketing-shared.css",
+        "app-tour": "src/app-tour.css",
+        auth: "src/auth.css",
       },
       output: {
         entryFileNames: "assets/[name]-[hash].js",

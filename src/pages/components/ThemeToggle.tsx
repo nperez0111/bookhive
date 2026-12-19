@@ -1,17 +1,6 @@
 import type { FC } from "hono/jsx";
 import { Script } from "../utils/script";
 
-/**
- * The one dark-mode toggle, including the `<meta name="theme-color">` update.
- * The colour values must match `layout.tsx`'s pre-paint set exactly — they
- * can't be shared by import since `Script` stringifies its callback, so
- * they're literals in both places and `src/pages/layout.test.tsx` pins them
- * equal.
- */
-
-/** `--background` light / dark, from `src/index.css`. */
-export const THEME_COLOR = { light: "#f9eabc", dark: "#271e19" } as const;
-
 const SunPath =
   "M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z";
 const MoonPath =
@@ -37,7 +26,7 @@ export const ThemeToggle: FC<{
 }> = ({ class: className, iconClass = "size-5", label }) => (
   <button
     type="button"
-    class={`theme-toggle ${className ?? "flex size-10 items-center justify-center rounded-md text-muted-foreground transition-[transform,background-color,color] duration-150 hover:bg-muted hover:text-foreground active:scale-[0.96]"}`}
+    class={`theme-toggle ${label ? "" : "icon-action"} ${className ?? "flex"}`}
     aria-label="Toggle dark mode"
     title="Toggle dark mode"
   >
@@ -51,22 +40,15 @@ export const ThemeToggle: FC<{
 export const ThemeToggleScript: FC = () => (
   <Script
     script={(document) => {
-      const updateThemeColor = () => {
-        const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) {
-          meta.setAttribute(
-            "content",
-            document.documentElement.classList.contains("dark") ? "#271e19" : "#f9eabc",
-          );
-        }
-      };
-      updateThemeColor();
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
       document.querySelectorAll(".theme-toggle").forEach((btn) => {
         btn.addEventListener("click", () => {
           const html = document.documentElement;
           const isDark = html.classList.toggle("dark");
-          localStorage.setItem("theme", isDark ? "dark" : "light");
-          updateThemeColor();
+          const theme = isDark ? "dark" : "light";
+          const color = meta?.dataset[theme];
+          if (meta && color) meta.content = color;
+          localStorage.setItem("theme", theme);
         });
       });
     }}

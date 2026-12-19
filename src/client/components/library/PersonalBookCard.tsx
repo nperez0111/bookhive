@@ -107,7 +107,7 @@ export const PersonalBookCard: FC<{
           <div class="pointer-events-auto flex items-center justify-between gap-2">
             <a
               href={`/library/books/${book.contentHash}/download`}
-              class="inline-flex min-h-10 min-w-10 items-center justify-center rounded-md bg-white/15 text-white backdrop-blur-sm transition-colors duration-150 hover:bg-white/30 active:scale-[0.96]"
+              class="icon-action icon-on-cover inline-flex"
               title={`Download ${book.title}`}
               aria-label={`Download ${book.title}`}
               download
@@ -118,7 +118,7 @@ export const PersonalBookCard: FC<{
             <AnchoredMenu
               id={menuId}
               label={`Manage ${book.title}`}
-              triggerClass="inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-md bg-white/15 text-white backdrop-blur-sm transition-colors duration-150 hover:bg-white/30 active:scale-[0.96]"
+              triggerClass="icon-action icon-on-cover inline-flex min-h-10 min-w-10"
             >
               <a
                 href={`/library/books/${book.contentHash}/download`}
@@ -233,7 +233,7 @@ export const PersonalBookCard: FC<{
       {activeShelfId !== null && (
         <button
           type="button"
-          class="mt-1 text-xs text-muted-foreground hover:text-destructive hover:underline"
+          class="btn btn-danger btn-sm mt-1"
           onClick={() => onRemoveFromShelf(activeShelfId, book.contentHash)}
         >
           Remove from shelf
