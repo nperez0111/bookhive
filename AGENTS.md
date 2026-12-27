@@ -228,14 +228,14 @@ request-independent glyph strings; fractional stars retain their clipped overlay
 
 6 hydration islands, mounted in `src/client/index.tsx`:
 
-| Component        | Mount Point                                                               | File                                              |
-| ---------------- | ------------------------------------------------------------------------- | ------------------------------------------------- |
-| `SearchTrigger`  | `#mount-search-box`                                                       | `src/client/components/SearchBox.tsx`             |
-| `SearchPalette`  | `#mount-search-palette`                                                   | `src/client/components/SearchPalette.tsx`         |
-| `BookIslands`    | `#mount-book-actions` (+ `#mount-book-timestamp`, `#mount-book-activity`) | `src/client/components/book/index.tsx`            |
-| `ImportTableApp` | `#import-table`                                                           | `src/client/components/import/ImportTableApp.tsx` |
-| `LibraryTable`   | `#mount-library-table`                                                    | `src/client/components/LibraryTable.tsx`          |
-| `LibraryManager` | `#mount-library-manager`                                                  | `src/client/components/LibraryManager.tsx`        |
+| Component        | Mount Point                                                                                       | File                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `SearchTrigger`  | `#mount-search-box`                                                                               | `src/client/components/SearchBox.tsx`             |
+| `SearchPalette`  | `#mount-search-palette`                                                                           | `src/client/components/SearchPalette.tsx`         |
+| `BookIslands`    | `#mount-book-actions` (+ `#mount-book-timestamp`, `#mount-book-activity`)                         | `src/client/components/book/index.tsx`            |
+| `ImportTableApp` | `#import-table` (guided matching, optional per-viewer browser resume; see `docs/notes/routes.md`) | `src/client/components/import/ImportTableApp.tsx` |
+| `LibraryTable`   | `#mount-library-table`                                                                            | `src/client/components/LibraryTable.tsx`          |
+| `LibraryManager` | `#mount-library-manager`                                                                          | `src/client/components/LibraryManager.tsx`        |
 
 **`BookIslands`** is the signed-in half of `/books/:id` (status/owned, timestamp line, "Your Activity" card). One `createUserBookStore` per page holds `{ view, confirmed, pending, error }`; the three components subscribe with `useSyncExternalStore` since they can't share a root. Props are JSON in `#mount-book-actions[data-props]`.
 

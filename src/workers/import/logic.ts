@@ -113,6 +113,55 @@ type RepairResults = {
   >;
 };
 
+// Inspect the reader's responses before the write helpers translate XRPC errors.
+// Share the stop signal across concurrent repairs, including queued requests.
+function importSession(client: SessionClient) {
+  let limited = false;
+  let retryAt: number | undefined;
+  const checkLimit = () => {
+    if (limited) throw new Error("Import rate limited");
+  };
+  const request =
+    (method: "get" | "post"): SessionClient["get"] =>
+    async (name, opts) => {
+      checkLimit();
+      const response = await client[method](name, opts);
+      if (!response.ok) {
+        // SessionClient narrows away the transport metadata returned by @atcute/client.
+        const { status, headers } = response as typeof response & {
+          status?: number;
+          headers?: Headers;
+        };
+        if (status === 429 || response.data.error === "RateLimitExceeded") {
+          limited = true;
+          const retry = headers?.get("retry-after")?.trim();
+          const now = Date.now();
+          const at = retry
+            ? /^\d+$/.test(retry)
+              ? now + Number(retry) * 1000
+              : Date.parse(retry)
+            : Number(headers?.get("ratelimit-reset")) * 1000;
+          if (at > now && Number.isFinite(new Date(at).getTime()))
+            retryAt = Math.max(at, retryAt ?? 0);
+          checkLimit();
+        }
+      }
+      return response;
+    };
+  return {
+    did: client.did,
+    get: request("get"),
+    post: request("post"),
+    checkLimit,
+    get limited() {
+      return limited;
+    },
+    get retryAt() {
+      return retryAt;
+    },
+  };
+}
+
 /** Flush a batch of matched books to the user's PDS. */
 async function flushBatch<TBook>({
   batch,
@@ -130,7 +179,7 @@ async function flushBatch<TBook>({
 }: {
   batch: Map<HiveId, BookUpdate>;
   ctx: ImportContext;
-  agent: SessionClient;
+  agent: ReturnType<typeof importSession>;
   bookRecords: Awaited<ReturnType<typeof getImportBookRecords>>;
   repairs: RepairResults | undefined;
   onSSE: (data: string) => void | Promise<void>;
@@ -206,6 +255,7 @@ async function flushBatch<TBook>({
         }
         if (outcome || existing.value.review?.trim()) repairs.failures.delete(hiveId);
       } catch (error) {
+        if (agent.limited) return;
         ctx.addWideEventContext({ import_repair: "failed", error: errorMessage(error), hiveId });
         repairs.failures.set(hiveId, {
           ...failure,
@@ -225,6 +275,7 @@ async function flushBatch<TBook>({
     confirmed.add(hiveId);
   };
   await Promise.all([...batch].map(save));
+  agent.checkLimit();
   try {
     if (creates.size) {
       await updateBookRecords({
@@ -237,6 +288,7 @@ async function flushBatch<TBook>({
       });
     }
   } catch (error) {
+    agent.checkLimit();
     if (error instanceof UnconfirmedBookBatch) throw error;
     ctx.addWideEventContext({
       import_batch_update: "failed",
@@ -259,6 +311,7 @@ async function flushBatch<TBook>({
         rememberCreate(hiveId, userBook.uri, userBook.cid, book);
         individualSuccesses++;
       } catch (individualError) {
+        agent.checkLimit();
         individualFailures++;
         ctx.addWideEventContext({
           import_individual_book: "failed",
@@ -368,19 +421,38 @@ type CsvImportSource<TBook> = {
   toDetails: (entry: { book: TBook; reason: string }) => Record<string, unknown>;
 };
 
-async function processCsvImport<TBook>({
-  csvData,
-  ctx,
-  agent,
-  onSSE,
-  source,
-}: {
+type CsvImportOptions<TBook> = {
   csvData: ArrayBuffer;
   ctx: ImportContext;
   agent: SessionClient;
   onSSE: (data: string) => void | Promise<void>;
   source: CsvImportSource<TBook>;
-}): Promise<void> {
+};
+
+async function processCsvImport<TBook>(options: CsvImportOptions<TBook>): Promise<void> {
+  const agent = importSession(options.agent);
+  try {
+    await runCsvImport(options, agent);
+  } catch (error) {
+    if (!agent.limited) throw error;
+    options.ctx.addWideEventContext({ import_rate_limited: true });
+    await options.onSSE(
+      sseJSON({
+        event: "import-error",
+        stage: "error",
+        code: "rate_limited",
+        retryAt: agent.retryAt,
+        error:
+          "Your account reached a temporary limit. Upload the same file again later to finish.",
+      }),
+    );
+  }
+}
+
+async function runCsvImport<TBook>(
+  { csvData, ctx, onSSE, source }: CsvImportOptions<TBook>,
+  agent: ReturnType<typeof importSession>,
+): Promise<void> {
   const id = { value: 0 };
   const matchedBooks = { value: 0 };
   const uploadedBooks = { value: 0 };

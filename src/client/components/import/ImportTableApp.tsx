@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type FC } from "hono/jsx/dom";
+import { useEffect, useMemo, useRef, useState, type FC } from "hono/jsx/dom";
 
 import { BOOK_STATUS_MAP } from "../../../constants";
-import { displayAuthors } from "../../../core/authors";
-import { starsGlyphs } from "../../../core/rating";
+import { displayAuthors, primaryAuthor } from "../../../core/authors";
+import { starsGlyphs, starsToDisplayRating } from "../../../core/rating";
 import {
   StatusSelect,
   RatingSelect,
@@ -21,66 +21,204 @@ import type {
   ImportErrorEvent,
 } from "./types";
 import { Spinner } from "../../../pages/components/icons";
+import { ProgressMeter } from "../../../pages/components/ProgressMeter";
 import { writeBook } from "../bookApi";
 
 // --- Failed row with manual matching ---
 
-const FailedRow: FC<{
-  row: ImportBookFailure;
-  onResolved: (success: Extract<ImportRow, { success: true }>) => void;
-}> = ({ row, onResolved }) => {
-  const getReasonText = (reason?: string): string | null => {
-    if (reason === "edition_conflict")
-      return `Check the edition${row.edition ? ` (Goodreads ${row.edition})` : ""}. Choose a book to add with your CSV details.`;
-    if (reason === "no_match") return "No exact catalogue match. Choose a book to add it.";
-    if (!reason) return null;
-    switch (reason) {
-      case "processing_error":
-        return "Processing error";
-      case "update_error":
-        return "Upload error";
-      default:
-        return reason;
-    }
+type Candidate = {
+  id: string;
+  title: string;
+  authors: string;
+  cover?: string;
+  thumbnail?: string;
+  inLibrary?: boolean;
+};
+
+export function importAction(row: ImportBookFailure) {
+  if (row.reason === "edition_conflict") {
+    if (row.hiveId && row.reviewCid && row.review) return "review";
+    return row.canMatch ? "match" : "inspect";
+  }
+  return row.reason === "no_match" || row.reason === "update_error" ? "match" : "inspect";
+}
+
+// Searching for the author as part of the title often returns study guides.
+// Compare the actual author field instead, without guessing between editions.
+export function rankMatches(row: Pick<ImportBookFailure, "title" | "author">, books: Candidate[]) {
+  const title = normalizeStr(row.title);
+  const author = normalizeStr(row.author);
+  const exact = books.filter(
+    (b) =>
+      title &&
+      author &&
+      normalizeStr(b.title) === title &&
+      normalizeStr(primaryAuthor(b.authors)) === author,
+  );
+  return {
+    books: [...exact, ...books.filter((b) => !exact.includes(b))],
+    exactCount: exact.length,
   };
-  const reasonText = getReasonText(row.reason);
-  const initialQuery = `${row.title} ${row.author}`;
+}
+
+type SavedDetails = {
+  userBookUri?: string;
+  book?: { id: string };
+  status?: string;
+  owned?: boolean;
+  finishedAt?: string;
+  stars?: number;
+  review?: string;
+};
+
+// Search reports membership, but only getBook can confirm the reader's details.
+export function alreadySaved(
+  row: ImportBookFailure,
+  ranked: ReturnType<typeof rankMatches>,
+  viewer: string,
+  saved: SavedDetails,
+) {
+  const match = ranked.books[0];
+  if (
+    ranked.exactCount !== 1 ||
+    !match?.inLibrary ||
+    importAction(row) !== "match" ||
+    (row.hiveId && row.hiveId !== match.id) ||
+    !saved.userBookUri?.startsWith(`at://${viewer}/buzz.bookhive.book/`) ||
+    saved.book?.id !== match.id ||
+    (row.status && saved.status !== row.status) ||
+    (row.owned && !saved.owned) ||
+    (row.stars && saved.stars !== row.stars) ||
+    (row.finishedAt && saved.finishedAt !== row.finishedAt) ||
+    (row.review?.trim() && saved.review?.trim() !== row.review.trim())
+  )
+    return;
+  return {
+    success: true as const,
+    alreadyExists: true,
+    hiveId: match.id,
+    title: match.title,
+    authors: match.authors,
+    coverImage: match.cover ?? match.thumbnail,
+    status: saved.status,
+    stars: saved.stars,
+    finishedAt: saved.finishedAt,
+    review: saved.review,
+  };
+}
+
+export const FailedRow: FC<{
+  viewer?: string;
+  row: ImportBookFailure;
+  onSkip?: () => void;
+  onSaving: (busy: boolean) => void;
+  onResolved: (success: Extract<ImportRow, { success: true }>) => void;
+}> = ({ row, viewer, onResolved, onSaving, onSkip }) => {
+  // Save for later and table edits can change the parent while a search is running.
+  const resolveLatest = useRef(onResolved);
+  resolveLatest.current = onResolved;
+  const reasonText =
+    row.reason === "edition_conflict"
+      ? "The cover or edition may be different."
+      : row.reason === "update_error"
+        ? "We couldn’t save this book. Check My Books before trying again."
+        : "";
+  const initialQuery = row.title.trim() || row.author.trim();
+  const [suggested, setSuggested] = useState(false);
   const [query, setQuery] = useState(initialQuery);
-  const [isOpen, setOpen] = useState(false);
-  const [results, setResults] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [results, setResults] = useState<Candidate[]>([]);
+  const [limit, setLimit] = useState(3);
+  const [loading, setLoading] = useState(Boolean(initialQuery.trim()));
+  const request = useRef<AbortController | null>(null);
+  const choosing = useRef<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [saveError, setSaveError] = useState("");
 
   // `res.ok` matters here because the empty case has its own UI — without it a 5xx would tell the user "No results" for a search the server never ran.
-  const searchOnce = async (q: string): Promise<any[]> => {
-    const res = await fetch(`/xrpc/buzz.bookhive.searchBooks?q=${q}&limit=20`);
+  const searchOnce = async (q: string, signal: AbortSignal): Promise<Candidate[]> => {
+    const res = await fetch(`/xrpc/buzz.bookhive.searchBooks?q=${q}&limit=20`, { signal });
     if (!res.ok) throw new Error(`search failed (${res.status})`);
     const data = await res.json();
-    return Array.isArray(data) ? data : (data?.books ?? []);
+    return Array.isArray(data)
+      ? data
+      : (data?.books ?? []).map((book: Candidate) => ({
+          ...book,
+          inLibrary: !!data.userStatuses?.[book.id],
+        }));
   };
 
-  const search = async () => {
+  const search = async (automatic = false) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
+    setLimit(3);
+    setSuggested(false);
     setLoading(true);
     setFailed(false);
     setSaveError("");
     try {
-      let found = await searchOnce(encodeURIComponent(query.trim()));
-      // Retry on title alone — an author the catalogue spells differently is
-      // the common miss.
-      if (!found.length && query === initialQuery)
-        found = await searchOnce(encodeURIComponent(row.title));
-      setResults(found);
+      let found = await searchOnce(encodeURIComponent(query.trim()), signal);
+      if (
+        automatic &&
+        !signal.aborted &&
+        row.author.trim() &&
+        row.title.trim() &&
+        !rankMatches(row, found).exactCount
+      ) {
+        try {
+          const extra = await searchOnce(encodeURIComponent(`${row.title} ${row.author}`), signal);
+          found = found.concat(extra.filter((b) => !found.some((first) => first.id === b.id)));
+        } catch {
+          if (!found.length) throw new Error("Search failed");
+        }
+      }
+      if (signal.aborted) return;
+      const ranked = rankMatches(row, found);
+      const first = ranked.books[0];
+      if (automatic && viewer && ranked.exactCount === 1 && first?.inLibrary) {
+        try {
+          const res = await fetch(
+            `/xrpc/buzz.bookhive.getBook?id=${encodeURIComponent(first.id)}`,
+            { signal },
+          );
+          if (res.ok) {
+            const existing = alreadySaved(row, ranked, viewer, await res.json());
+            if (!signal.aborted && existing) {
+              resolveLatest.current(existing);
+              return;
+            }
+          }
+        } catch {
+          // Keep the search results if the extra check failed.
+        }
+        if (signal.aborted) return;
+      }
+      setResults(ranked.books);
+      setSuggested(automatic && ranked.exactCount === 1);
     } catch {
+      if (signal.aborted) return;
       setResults([]);
       setFailed(true);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 
-  const [saving, setSaving] = useState(false);
+  // Each queue entry mounts with its own key. Edits search only on submit.
+  useEffect(() => {
+    if (importAction(row) === "match" && initialQuery.trim()) void search(true);
+    return () => request.current?.abort();
+  }, []);
+
+  const [saving, setBusy] = useState(false);
+  const setSaving = (busy: boolean) => {
+    setBusy(busy);
+    onSaving(busy);
+  };
   const resolveImport = async (hiveId: string, coverImage?: string) => {
+    if (choosing.current) return;
+    choosing.current = hiveId;
     setSaving(true);
     setSaveError("");
     try {
@@ -111,18 +249,20 @@ const FailedRow: FC<{
     } catch {
       setSaveError("Couldn’t save this book. Check your library before retrying.");
     } finally {
+      choosing.current = null;
       setSaving(false);
     }
   };
 
   const attachReview = async () => {
-    if (!row.hiveId || !row.reviewCid || !row.review || loading) return;
-    setLoading(true);
+    if (!row.hiveId || !row.reviewCid || !row.review || saving) return;
+    setSaving(true);
+    setSaveError("");
     const result = await writeBook(row.hiveId, {
       reviewOnlyCid: row.reviewCid,
       review: row.review,
     });
-    setLoading(false);
+    setSaving(false);
     if (!result.ok || !result.userBook) {
       setSaveError(result.ok ? "Check the book before retrying." : result.message);
       return;
@@ -140,34 +280,36 @@ const FailedRow: FC<{
     });
   };
 
-  if (
-    (row.reason === "edition_conflict" && !row.canMatch) ||
-    row.reason === "review_error" ||
-    row.reason === "review_invalid" ||
-    row.reason === "repair_error"
-  ) {
+  if (importAction(row) !== "match") {
     return (
-      <div className="border-b border-border px-4 py-3 last:border-b-0">
-        <a
-          className="focus-ring text-sm font-medium underline"
-          href={`/books/${row.hiveId}`}
-          target="_blank"
-          rel="noopener"
-        >
-          {row.title}
-        </a>
-        <div className="text-sm text-muted-foreground">
+      <div className="p-4 [overflow-wrap:anywhere]">
+        <h3 className="font-semibold">{row.title}</h3>
+        <p>{row.author}</p>
+        {row.hiveId && (
+          <a
+            className="focus-ring inline-flex min-h-10 items-center underline"
+            href={`/books/${row.hiveId}`}
+            target="_blank"
+            rel="noopener"
+          >
+            Open book in a new tab ↗
+          </a>
+        )}
+        <div className="text-muted-foreground">
           {row.reason === "edition_conflict"
-            ? `Edition unclear${row.edition ? ` (Goodreads ${row.edition})` : ""}. We left this entry unchanged.`
+            ? importAction(row) === "review"
+              ? "We found a different edition in My Books. You can add your review without changing the book."
+              : "We couldn’t tell which edition you meant. We left this book unchanged. You can open the book to check it, or leave it as it is."
             : row.reason === "repair_error"
               ? "Couldn’t correct this book. Check its reading status and review before re-importing."
               : row.reason === "review_invalid"
-                ? "Review not saved. Check the 15,000-character limit and re-import the CSV."
-                : "Couldn’t save the review. Check the book and re-import the CSV if the review is missing."}
+                ? "Review not saved. Shorten it to 15,000 characters or fewer and import your list again."
+                : row.reason === "review_error"
+                  ? "Couldn’t save the review. Check the book and import your list again if the review is missing."
+                  : "We couldn’t import this entry. Check the title and author in your file before trying again."}
         </div>
-        {row.reviewCid && row.review && (
-          <details className="mt-2 text-sm">
-            <summary className="cursor-pointer font-medium">Check and add review</summary>
+        {importAction(row) === "review" && (
+          <div className="mt-3">
             <p className="mt-2">
               From {row.title} by {row.author}:
             </p>
@@ -182,149 +324,207 @@ const FailedRow: FC<{
             <button
               type="button"
               className="btn btn-primary mt-2 min-h-10"
-              disabled={loading}
+              disabled={saving}
               onClick={attachReview}
             >
-              {loading ? "Saving…" : "Add review only"}
+              {saving ? "Saving…" : "Add review only"}
             </button>
             {saveError && (
               <p role="alert" className="text-destructive">
                 {saveError}
               </p>
             )}
-          </details>
+          </div>
         )}
       </div>
     );
   }
 
   return (
-    <div className="border-b border-border px-4 py-3 last:border-b-0">
-      <div className="flex items-center justify-between gap-3">
+    <div className="p-4 [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium text-foreground truncate">{row.title}</div>
-          <div className="text-xs text-muted-foreground truncate">{row.author}</div>
-          {reasonText && (
-            <div
-              className={
-                row.reason === "no_match" || row.canMatch
-                  ? "mt-0.5 text-xs text-muted-foreground"
-                  : "mt-0.5 text-xs text-destructive"
-              }
-            >
-              {reasonText}
-            </div>
-          )}
+          <h3 className="text-xl font-semibold">{row.title}</h3>
+          <p>{row.author}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {[
+              BOOK_STATUS_MAP[row.status as keyof typeof BOOK_STATUS_MAP],
+              row.stars ? `${starsToDisplayRating(row.stars)} out of 5 stars` : "",
+              row.finishedAt ? `Finished ${row.finishedAt.slice(0, 10)}` : "",
+              row.owned && "Owned",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {reasonText && <p className="mt-2 text-muted-foreground">{reasonText}</p>}
           {row.review && (
             <details className="mt-2 text-sm">
-              <summary className="cursor-pointer font-medium">Preview review to import</summary>
+              <summary className="cursor-pointer py-3 font-medium underline">
+                Read your review
+              </summary>
               <blockquote className="my-2 max-h-40 overflow-auto whitespace-pre-wrap break-words border-l-2 pl-3">
                 {row.review}
               </blockquote>
             </details>
           )}
         </div>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm shrink-0 whitespace-nowrap"
-          disabled={loading || saving}
-          aria-expanded={isOpen}
-          onClick={() => {
-            setOpen((v) => !v);
-            if (!isOpen && query.trim()) void search();
-          }}
-        >
-          Match book
-        </button>
-      </div>
-      {isOpen && (
-        <div className="mt-2 rounded-md border border-border bg-card p-2">
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!loading && !saving && query.trim()) void search();
-            }}
-          >
-            <input
-              type="search"
-              className="input min-w-0 flex-1"
-              aria-label={`Search for ${row.title}`}
-              value={query}
-              disabled={loading || saving}
-              onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-            />
+        <div className="flex flex-wrap items-center gap-3">
+          {onSkip && (
             <button
-              type="submit"
-              className="btn btn-outline btn-sm"
-              disabled={loading || saving || !query.trim()}
+              type="button"
+              className="btn btn-ghost min-h-11"
+              disabled={saving}
+              onClick={onSkip}
             >
-              Search
+              Skip for now
             </button>
-          </form>
-          {saveError && (
-            <p role="alert" className="p-2 text-sm text-destructive">
-              {saveError}
-            </p>
           )}
-          {loading ? (
-            <div className="px-2 py-1 text-sm text-muted-foreground">Searching…</div>
-          ) : failed ? (
-            <div className="px-2 py-1 text-sm text-destructive">Search failed. Try again.</div>
-          ) : results.length === 0 ? (
-            <div className="px-2 py-1 text-sm text-muted-foreground">No results</div>
-          ) : (
+        </div>
+      </div>
+      <div className="mt-4 space-y-3">
+        {saveError && (
+          <p role="alert" className="text-destructive">
+            {saveError}{" "}
+            <a className="underline" href="/my-books" target="_blank" rel="noopener">
+              Check My Books
+            </a>
+          </p>
+        )}
+        {!suggested && !loading && (
+          <>
+            <label htmlFor="match-query" className="sr-only">
+              Search by title or author
+            </label>
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!loading && !saving && query.trim()) void search();
+              }}
+            >
+              <input
+                type="search"
+                id="match-query"
+                className="input min-h-11 min-w-0 flex-1 text-base"
+                value={query}
+                placeholder="Search by title or author"
+                disabled={loading || saving}
+                onInput={(e) => {
+                  setQuery((e.target as HTMLInputElement).value);
+                  setResults([]);
+                  setFailed(false);
+                }}
+              />
+              <button
+                type="submit"
+                className="btn btn-outline min-h-11"
+                disabled={loading || saving || !query.trim()}
+              >
+                Search
+              </button>
+            </form>
+          </>
+        )}
+        {loading ? (
+          <p role="status">Searching…</p>
+        ) : failed ? (
+          <p role="alert" className="text-destructive">
+            We couldn’t search just now. Press Search to try again.
+          </p>
+        ) : results.length === 0 ? (
+          <p role="status">
+            Try just a few words from the title, then press Search. You can also skip this book.
+          </p>
+        ) : (
+          <>
+            <p role="status" className="text-sm text-muted-foreground">
+              {suggested && results[0]?.inLibrary
+                ? "This book is in My Books. We couldn’t confirm all the details. Open it to check, or leave it unchanged."
+                : suggested
+                  ? "Same title and author."
+                  : "Check the title and author."}{" "}
+              {(!suggested || !results[0]?.inLibrary) && (
+                <>
+                  <strong>Choose</strong> adds the book{row.review ? " and your review" : ""} to My
+                  Books.
+                </>
+              )}
+            </p>
             <ul className="space-y-2">
-              {results.map((b) => (
+              {results.slice(0, suggested ? 1 : limit).map((b) => (
                 <li
                   key={b.id}
-                  className="flex items-center justify-between gap-3 rounded-md p-2 hover:bg-muted/50"
+                  className="flex flex-col gap-2 rounded-lg bg-muted/50 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    {b.thumbnail && (
+                    {(b.thumbnail || b.cover) && (
                       <img
-                        src={b.thumbnail}
-                        className="h-10 w-7 rounded object-cover shrink-0"
+                        src={b.thumbnail || b.cover}
+                        className="h-24 w-16 rounded object-cover shrink-0"
                         loading="lazy"
                         alt=""
                       />
                     )}
                     <div className="min-w-0">
-                      <div className="text-sm font-medium text-foreground truncate">{b.title}</div>
-                      <div className="text-xs text-muted-foreground truncate">
-                        {displayAuthors(b.authors)}
-                      </div>
+                      <div className="font-semibold">{b.title}</div>
+                      <div className="text-muted-foreground">{displayAuthors(b.authors)}</div>
+                      <a
+                        href={`/books/${b.id}`}
+                        target="_blank"
+                        rel="noopener"
+                        className="focus-ring inline-flex min-h-10 items-center text-sm text-muted-foreground underline underline-offset-4"
+                      >
+                        {b.inLibrary ? "Already in My Books ↗" : "Details ↗"}
+                      </a>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <a
-                      href={`/books/${b.id}`}
-                      target="_blank"
-                      rel="noopener"
-                      className="text-sm text-primary hover:underline"
-                    >
-                      View
-                    </a>
+                  {!b.inLibrary && (
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm whitespace-nowrap"
+                      className="btn btn-primary min-h-11 shrink-0 sm:min-w-28"
+                      aria-label={`Choose ${b.title} by ${displayAuthors(b.authors)}`}
                       disabled={saving}
                       onClick={() => resolveImport(b.id, b.cover ?? b.thumbnail)}
                     >
-                      Use this
+                      {choosing.current === b.id ? "Adding…" : "Choose"}
                     </button>
-                  </div>
+                  )}
                 </li>
               ))}
             </ul>
-          )}
-        </div>
-      )}
+            {suggested ? (
+              <button
+                type="button"
+                className="btn btn-ghost min-h-11"
+                disabled={saving}
+                onClick={() => {
+                  setSuggested(false);
+                  requestAnimationFrame(() =>
+                    (document.getElementById("match-query") as HTMLInputElement | null)?.select(),
+                  );
+                }}
+              >
+                Find a different book
+              </button>
+            ) : (
+              results.length > limit && (
+                <button
+                  className="btn btn-outline min-h-11"
+                  type="button"
+                  onClick={() => setLimit(limit + 5)}
+                >
+                  Show more results
+                </button>
+              )
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 };
 
-// --- Success row: same layout as the library table on /profile ---
+// --- Successfully imported books ---
 
 const SuccessRow: FC<{
   row: Extract<ImportRow, { success: true }>;
@@ -333,24 +533,28 @@ const SuccessRow: FC<{
 }> = ({ row, onUpdate, onDelete }) => {
   const { hiveId, title, authors, coverImage, stars, status } = row;
   return (
-    <tr
-      className="cursor-pointer transition-colors duration-150 hover:bg-muted/60"
-      onClick={() => (window.location.href = `/books/${hiveId}`)}
-    >
-      <td className="overflow-hidden px-4 py-2">
-        <div className="flex items-center space-x-3">
-          <div className="h-12 w-8 shrink-0 overflow-hidden rounded-md">
-            <BookCover src={coverImage} alt={`Cover of ${title}`} />
+    <tr className="transition-colors hover:bg-foreground/5 focus-within:bg-foreground/5">
+      <td className="px-5 py-2.5">
+        <a
+          className="focus-ring flex items-center gap-3 hover:underline"
+          href={`/books/${hiveId}`}
+          target="_blank"
+          rel="noopener"
+        >
+          <div className="h-15 w-10 shrink-0 overflow-hidden rounded-sm shadow-sm">
+            <BookCover src={coverImage} alt="" />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="line-clamp-1 text-sm leading-tight font-medium text-foreground">
+            <h3 className="line-clamp-2 text-sm leading-snug font-semibold text-foreground">
               {title}
             </h3>
-            <p className="line-clamp-1 text-xs text-muted-foreground">{displayAuthors(authors)}</p>
+            <p className="mt-0.5 truncate text-sm text-muted-foreground">
+              {displayAuthors(authors)}
+            </p>
           </div>
-        </div>
+        </a>
       </td>
-      <td className="px-4 py-2" onClick={(e) => e.stopPropagation()}>
+      <td className="px-2 py-2">
         <StatusSelect
           status={status}
           onChange={(nextStatus) => {
@@ -359,7 +563,11 @@ const SuccessRow: FC<{
           }}
         />
       </td>
-      <td className="px-4 py-2" onClick={(e) => e.stopPropagation()}>
+      <td
+        className={
+          stars ? "px-2 py-2 text-amber-800 dark:text-amber-400" : "px-2 py-2 text-muted-foreground"
+        }
+      >
         <RatingSelect
           stars={stars}
           onChange={(rating) => {
@@ -368,7 +576,7 @@ const SuccessRow: FC<{
           }}
         />
       </td>
-      <td className="px-4 py-2" onClick={(e) => e.stopPropagation()}>
+      <td className="pr-4 text-right [&_button:not(:hover,:focus-visible)]:text-muted-foreground">
         <DeleteButton
           onDelete={() => {
             onDelete(hiveId);
@@ -391,13 +599,15 @@ const SuccessCard: FC<{
   return (
     <a
       href={`/books/${hiveId}`}
-      className="flex gap-3 border-b border-border px-4 py-3 last:border-b-0 hover:bg-muted/60 transition-colors"
+      target="_blank"
+      rel="noopener"
+      className="focus-ring flex items-center gap-3 px-4 py-3 hover:bg-foreground/5 transition-colors"
     >
-      <div className="h-12 w-8 shrink-0 overflow-hidden rounded-md">
+      <div className="h-15 w-10 shrink-0 overflow-hidden rounded-sm shadow-sm">
         <BookCover src={coverImage} alt={`Cover of ${title}`} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="line-clamp-1 text-sm font-medium text-foreground">{title}</div>
+        <div className="line-clamp-2 text-sm font-semibold text-foreground">{title}</div>
         <div className="line-clamp-1 text-xs text-muted-foreground">{displayAuthors(authors)}</div>
         <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
           {status && (
@@ -405,8 +615,8 @@ const SuccessCard: FC<{
               {BOOK_STATUS_MAP[status as keyof typeof BOOK_STATUS_MAP] || status}
             </span>
           )}
-          {stars && (
-            <span>
+          {!!stars && (
+            <span className="text-amber-800 dark:text-amber-400">
               {starsGlyphs(stars)}
               {stars % 2 === 1 ? "½" : ""}
             </span>
@@ -431,6 +641,8 @@ export type ProgressState = {
   bookAuthor?: string;
   shareText?: string;
   uploadedCount?: number;
+  rateLimited?: boolean;
+  retryAt?: number;
 };
 
 /** Batch errors are recoverable; only an explicit terminal stage ends the import. */
@@ -445,6 +657,8 @@ export function progressAfterImportError(
     total: previous?.total ?? 0,
     uploadedCount: previous?.uploadedCount ?? 0,
     message: error.error,
+    rateLimited: error.code === "rate_limited",
+    retryAt: error.retryAt,
   };
 }
 
@@ -454,60 +668,62 @@ export const ProgressCard: FC<{ progress: ProgressState; onImportMore: () => voi
 }) => {
   const pct =
     progress.total > 0 ? Math.min(100, Math.round((progress.current / progress.total) * 100)) : 0;
-  const isComplete = progress.stage === "complete";
   const isError = progress.stage === "error";
 
+  if (progress.stage === "complete") return null;
+  if (progress.rateLimited) {
+    const retry =
+      progress.retryAt && progress.retryAt > Date.now()
+        ? new Date(progress.retryAt).toLocaleString()
+        : undefined;
+    return (
+      <div role="alert" className="card">
+        <div className="card-body space-y-3">
+          <h2 className="card-title">Finish your import later</h2>
+          <p>
+            Your import stopped because your account reached a temporary limit on how many books we
+            can check or save. The books you’ve already saved are safe.
+          </p>
+          <p>
+            <strong>{retry ? `Come back after ${retry}.` : "Come back later."}</strong> Go to My
+            Books → Import books and upload the same file again. BookHive will check which books you
+            already have before adding more.
+          </p>
+        </div>
+      </div>
+    );
+  }
   const stageLabel = {
     starting: "Starting import...",
     matching: "Matching books...",
     saving: "Saving to library...",
-    complete: "Import complete!",
     error: "Import failed",
   }[progress.stage];
 
   return (
-    <div
-      className={
-        isComplete
-          ? "rounded-xl border border-primary/30 bg-primary p-6 shadow-sm"
-          : isError
-            ? "card border-destructive/30"
-            : "card border-primary/30"
-      }
-    >
+    <div className={isError ? "card border-destructive/30" : "card border-primary/30"}>
       <div className="card-body">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span
-            className={`font-semibold ${isComplete ? "text-primary-foreground" : "text-foreground"} flex items-center gap-2`}
-          >
+          <span className="font-semibold text-foreground flex items-center gap-2">
             {stageLabel}
-            {!isComplete && !isError && <Spinner class="h-4 w-4 animate-spin text-primary" />}
+            {!isError && <Spinner class="h-4 w-4 animate-spin text-primary" />}
           </span>
           <div className="flex items-center gap-2">
             {progress.total > 0 && (
-              <span
-                className={`text-sm ${isComplete ? "text-primary-foreground/70" : "text-muted-foreground"}`}
-              >
+              <span className="text-sm text-muted-foreground">
                 {progress.current}/{progress.total}
               </span>
             )}
-            {(isComplete || isError) && (
-              <button
-                type="button"
-                className={
-                  isError
-                    ? "btn btn-outline btn-sm"
-                    : "rounded-md bg-primary-foreground px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary-foreground/90 transition-colors"
-                }
-                onClick={onImportMore}
-              >
-                {isError ? "Try again" : "Import more"}
+            {isError && (
+              <button type="button" className="btn btn-outline min-h-10" onClick={onImportMore}>
+                Try again
               </button>
             )}
           </div>
         </div>
-        {!isComplete && !isError && (
+        {!isError && (
           <div className="mt-3 space-y-2">
+            <p>Keep this page open while we check and save your books.</p>
             <div className="progress">
               <div
                 className="progress-bar transition-[width] duration-300"
@@ -521,21 +737,6 @@ export const ProgressCard: FC<{ progress: ProgressState; onImportMore: () => voi
             )}
           </div>
         )}
-        {isComplete && progress.message && (
-          <p className="mt-2 text-sm text-primary-foreground/70">{progress.message}</p>
-        )}
-        {isComplete && progress.shareText && (
-          <div className="mt-3">
-            <a
-              href={`https://bsky.app/intent/compose?text=${progress.shareText}`}
-              className="rounded-md border border-primary-foreground/30 bg-primary-foreground/10 px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary-foreground/20 transition-colors"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Share on Bluesky
-            </a>
-          </div>
-        )}
         {isError && progress.message && (
           <p className="mt-2 text-sm text-destructive">{progress.message}</p>
         )}
@@ -544,19 +745,151 @@ export const ProgressCard: FC<{ progress: ProgressState; onImportMore: () => voi
   );
 };
 
+export function ImportOutcome({
+  added,
+  existing,
+  unchanged,
+  resumed,
+  errors,
+}: {
+  added: number;
+  existing: number;
+  unchanged: number;
+  resumed: boolean;
+  errors: boolean;
+}) {
+  return (
+    <div role="status" className="space-y-1">
+      {resumed && <p>Since you came back:</p>}
+      <h2 className="text-xl font-semibold">
+        {added
+          ? `${added} ${added === 1 ? "book" : "books"} added to My Books`
+          : existing
+            ? `${existing} ${existing === 1 ? "book was" : "books were"} already in My Books`
+            : "No new books added"}
+      </h2>
+      {added > 0 && existing > 0 && (
+        <p>
+          {existing} {existing === 1 ? "book was" : "books were"} already there.
+        </p>
+      )}
+      {errors && <p>Some books couldn’t be imported.</p>}
+      {unchanged > 0 && (
+        <p>
+          You left {unchanged} {unchanged === 1 ? "book" : "books"} unchanged.
+        </p>
+      )}
+    </div>
+  );
+}
+
 // --- Main component ---
 
-export const ImportTableApp: FC = () => {
+type Pending = Extract<ImportRow, { success: false }>;
+
+const comparePending = (a: Pending, b: Pending) =>
+  Number(!!b.review) - Number(!!a.review) ||
+  a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
+
+export function readQueue(raw: string | null): { list: Pending[]; total: number } {
+  const empty = { list: [], total: 0 };
+  if (!raw) return empty;
+  try {
+    const saved = JSON.parse(raw);
+    const list = Array.isArray(saved) ? saved : saved?.list;
+    if (
+      !Array.isArray(list) ||
+      !list.every(
+        (row) =>
+          row?.success === false &&
+          typeof row.title === "string" &&
+          typeof row.author === "string" &&
+          [
+            "review",
+            "finishedAt",
+            "targetAuthors",
+            "targetTitle",
+            "edition",
+            "hiveId",
+            "reviewCid",
+          ].every((k) => row[k] == null || typeof row[k] === "string") &&
+          (row.canMatch == null || typeof row.canMatch === "boolean") &&
+          typeof row.reason === "string",
+      )
+    )
+      return empty;
+    const total =
+      Number.isSafeInteger(saved.total) && saved.total >= list.length ? saved.total : list.length;
+    return { list, total };
+  } catch {
+    return empty;
+  }
+}
+
+export const MatchingProgress: FC<{ total: number; left: number }> = ({ total, left }) => (
+  <div className="mt-2 space-y-2">
+    <p className="flex flex-wrap justify-between gap-2 text-sm tabular-nums text-muted-foreground">
+      <span>
+        {total - left} of {total} done
+      </span>
+      <span>{left} left</span>
+    </p>
+    <ProgressMeter
+      percent={(100 * (total - left)) / total}
+      label="Book matching progress"
+      class="!bg-foreground/10"
+    />
+  </div>
+);
+
+export const ImportTableApp: FC<{ viewer?: string }> = ({ viewer }) => {
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [progress, setProgress] = useState<ProgressState | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [position, setPosition] = useState(0);
+  const [matchingTotal, setMatchingTotal] = useState<number | null>(null);
+  const [unchanged, setUnchanged] = useState(0);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [remember, setRemember] = useState(false);
+  const [storageError, setStorageError] = useState("");
+  const heading = useRef<HTMLDivElement>(null);
+  const storageKey = viewer ? `bookhive:matching:v1:${viewer}` : null;
+  const lastSaved = useRef<string | null>(null);
+  // The reader can reopen the picker below the report. Don't let another
+  // import replace the rows while a manual save is still being confirmed.
+  useEffect(() => {
+    const picker = document.getElementById("import-card");
+    if (picker) picker.inert = busy;
+  }, [busy]);
+  const goTo = (index: number, message = "") => {
+    setOptionsOpen(false);
+    setPosition(index);
+    setNotice(message);
+    requestAnimationFrame(() => {
+      heading.current?.focus();
+      heading.current?.scrollIntoView({ block: "start" });
+    });
+  };
 
   useEffect(() => {
     try {
       // Older versions persisted reviews under a shared, viewer-independent key.
       localStorage.removeItem("bookhive_import_results");
+      if (!storageKey) return;
+      const raw = localStorage.getItem(storageKey);
+      const { list: pending, total } = readQueue(raw);
+      if (pending.length) {
+        setMatchingTotal(total);
+        lastSaved.current = raw;
+        setRemember(true);
+        setRows(pending);
+        document.getElementById("import-table")?.classList.remove("hidden");
+        document.getElementById("import-card")?.classList.add("hidden");
+      }
     } catch {}
-  }, []);
+  }, [storageKey]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -565,6 +898,14 @@ export const ImportTableApp: FC = () => {
       if (!data) return;
       switch (data.event) {
         case "import-start": {
+          setOptionsOpen(false);
+          setMatchingTotal(null);
+          setUnchanged(0);
+          setRemember(false);
+          setPosition(0);
+          setNotice("");
+          setStorageError("");
+          lastSaved.current = null;
           setRows([]);
           setErrors([]);
           setProgress({
@@ -642,7 +983,7 @@ export const ImportTableApp: FC = () => {
         }
         case "import-error": {
           const ev = data as ImportErrorEvent;
-          setErrors((prev) => [...prev, ev.error]);
+          if (ev.code !== "rate_limited") setErrors((prev) => [...prev, ev.error]);
           setProgress((prev) => progressAfterImportError(prev, ev));
           break;
         }
@@ -684,27 +1025,86 @@ export const ImportTableApp: FC = () => {
         ),
     [rows],
   );
-  const failedRows = useMemo(
-    () =>
-      rows
-        .filter((r) => !r.success)
-        .sort(
-          (a, b) =>
-            Number(!!b.review) - Number(!!a.review) ||
-            a.title.localeCompare(b.title, undefined, { sensitivity: "base" }),
-        ),
-    [rows],
-  );
+  const pending = useMemo(() => {
+    const failures = rows.filter((r) => !r.success);
+    // The first saved row is the reader's place in the queue.
+    if (!progress) return failures;
+    return failures.sort(comparePending);
+  }, [rows, progress]);
 
   const alreadyCount = successRows.filter((r) => r.alreadyExists).length;
-  const conflicts = failedRows.filter((r) => r.reason === "edition_conflict").length;
-  const misses = failedRows.filter((r) => r.reason === "no_match").length;
+  const ready = !progress || progress.stage === "complete" || progress.stage === "error";
+  const current = pending[position];
+  // Freeze the starting count: deleting a book or leaving one out must not move the goal.
+  const total = matchingTotal ?? successRows.length + pending.length;
+  useEffect(() => {
+    if (ready && pending.length && matchingTotal === null) setMatchingTotal(total);
+  }, [ready, pending.length, matchingTotal, total]);
+  const store = (list: Pending[], explicit = false) => {
+    if (!storageKey) return;
+    try {
+      const previous = localStorage.getItem(storageKey);
+      if (previous !== lastSaved.current) {
+        if (!explicit) {
+          setRemember(false);
+          setStorageError(
+            "Your saved list changed in another tab. Open Import books again to see it.",
+          );
+          return;
+        }
+        if (
+          previous &&
+          !window.confirm(
+            "Replace your earlier unfinished list on this browser? Your books in My Books will stay the same.",
+          )
+        )
+          return;
+      }
+      const value = list.length ? JSON.stringify({ list, total }) : null;
+      if (value) localStorage.setItem(storageKey, value);
+      else localStorage.removeItem(storageKey);
+      lastSaved.current = value;
+      setRemember(!!value);
+      setStorageError("");
+    } catch {
+      setRemember(false);
+      setStorageError(
+        "We couldn’t update this browser’s copy. Keep this page open to continue. An earlier copy may still be saved.",
+      );
+    }
+  };
+  const saveList = (list: Pending[], index: number, explicit = false) =>
+    store([...list.slice(index), ...list.slice(0, index)], explicit);
+  const skipCurrent = () => {
+    if (!current || busy) return;
+    if (remember) saveList(pending, position + 1);
+    goTo(position + 1, `Skipped ${current.title}. Nothing changed.`);
+  };
+  const leaveUnchanged = () => {
+    if (!current || busy) return;
+    const next = pending.filter((r) => r !== current);
+    if (remember) saveList(next, position);
+    setUnchanged((n) => n + 1);
+    setRows(rows.filter((r) => r !== current));
+    goTo(position, next.length || !progress ? `Left ${current.title} unchanged.` : "");
+  };
   const reviewsAdded = successRows.filter((r) => r.reviewBackfilled).length;
   const readingsRepaired = successRows.filter((r) => r.readingRepaired).length;
   const updated = successRows.filter((r) => r.updatedFromGoodreads).length;
 
   const onImportMore = () => {
-    window.location.reload();
+    if (
+      busy ||
+      (pending.length &&
+        !remember &&
+        !window.confirm(
+          "Leave without saving your unfinished list? Choose Cancel, then Save for later to keep it.",
+        ))
+    )
+      return;
+    const upload = document.getElementById("import-card");
+    upload?.classList.remove("hidden");
+    upload?.scrollIntoView({ block: "start" });
   };
 
   return (
@@ -745,26 +1145,28 @@ export const ImportTableApp: FC = () => {
         </div>
       )}
 
-      {/* Summary cards */}
-      {(rows.length > 0 || progress?.stage === "complete") && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="card p-4 text-center">
-            <div className="text-sm text-muted-foreground">New books</div>
-            <div className="text-2xl font-semibold text-foreground">
-              {successRows.length - alreadyCount}
-            </div>
-          </div>
-          <div className="card p-4 text-center">
-            <div className="text-sm text-muted-foreground">Needs attention</div>
-            <div className="text-2xl font-semibold text-foreground">{failedRows.length}</div>
-            <div className="text-sm tabular-nums text-muted-foreground">
-              Check edition: {conflicts} · No match: {misses} · Errors:{" "}
-              {failedRows.length - conflicts - misses}
-            </div>
-          </div>
-          <div className="card p-4 text-center">
-            <div className="text-sm text-muted-foreground">Already in library</div>
-            <div className="text-2xl font-semibold text-foreground">{alreadyCount}</div>
+      {ready && !pending.length && (progress || notice || storageError) && (
+        <div
+          ref={heading}
+          tabIndex={-1}
+          className="scroll-mt-24 space-y-2 [overflow-wrap:anywhere]"
+        >
+          {progress?.stage !== "error" && (
+            <ImportOutcome
+              added={successRows.length - alreadyCount}
+              existing={alreadyCount}
+              unchanged={unchanged}
+              resumed={!progress}
+              errors={!!errors.length}
+            />
+          )}
+          {notice && <p>{notice}</p>}
+          {storageError && (
+            <p role="alert" className="text-destructive">
+              {storageError}
+            </p>
+          )}
+          <div>
             {updated > 0 && (
               <div className="text-sm tabular-nums text-muted-foreground">
                 Updated from Goodreads: {updated}
@@ -785,76 +1187,286 @@ export const ImportTableApp: FC = () => {
       )}
 
       {/* Failed imports */}
-      {failedRows.length > 0 && (
-        <div className="card overflow-hidden">
-          <div className="card-header border-b border-border flex items-center justify-between gap-2">
-            <span className="font-semibold text-foreground">
-              Needs attention ({failedRows.length})
-            </span>
+      {ready && pending.length > 0 && (
+        <div
+          ref={heading}
+          tabIndex={-1}
+          className="flex scroll-mt-24 flex-wrap items-start rounded-xl bg-card p-2 shadow-sm [overflow-wrap:anywhere]"
+        >
+          <div className="w-full px-4 pt-3">
+            <p role="status" className="font-medium">
+              {notice}
+            </p>
+            {current && importAction(current) !== "inspect" && (
+              <h2 className="font-semibold">
+                {importAction(current) === "review" ? "Add your review?" : "Match your books"}
+              </h2>
+            )}
+            {total > 0 && <MatchingProgress total={total} left={pending.length} />}
+            {storageError && (
+              <p role="alert" className="text-destructive">
+                {storageError}
+              </p>
+            )}
           </div>
-          <div className="max-h-[400px] overflow-y-auto">
-            {failedRows.map((row) => (
-              <FailedRow
-                key={row.rowNumber ?? row.hiveId ?? `${row.title}-${row.author}`}
-                row={row}
-                onResolved={(success) => {
-                  setRows((prev) => [
-                    ...prev
-                      .filter((r) => r !== row && !(r.success && r.hiveId === success.hiveId))
+          {current ? (
+            <>
+              <div className="w-full min-w-0">
+                <FailedRow
+                  viewer={viewer}
+                  key={JSON.stringify([
+                    current.rowNumber,
+                    current.hiveId,
+                    current.title,
+                    current.author,
+                    current.reason,
+                    current.reviewCid,
+                  ])}
+                  row={current}
+                  onSkip={skipCurrent}
+                  onSaving={setBusy}
+                  onResolved={(success) => {
+                    if (success.alreadyExists && !success.reviewBackfilled) {
+                      const next = pending.filter((r) => r !== current);
+                      if (remember) saveList(next, position);
+                      const remaining = rows.filter((r) => r !== current);
+                      setRows(
+                        remaining.some((r) => r.success && r.hiveId === success.hiveId)
+                          ? remaining
+                          : [...remaining, success],
+                      );
+                      goTo(position, `${success.title} was already in My Books. Nothing changed.`);
+                      return;
+                    }
+                    const remaining = rows
+                      .filter((r) => r !== current && !(r.success && r.hiveId === success.hiveId))
                       .map((r) =>
                         !r.success && r.hiveId === success.hiveId && r.reviewCid
                           ? { ...r, reviewCid: undefined }
                           : r,
-                      ),
-                    success,
-                  ]);
-                }}
-              />
-            ))}
-          </div>
+                      );
+                    const next = remaining.filter((r) => !r.success);
+                    if (progress) next.sort(comparePending);
+                    const index = position;
+                    if (remember) saveList(next, index);
+                    setRows([...remaining, success]);
+                    goTo(
+                      index,
+                      !next.length && progress?.stage === "complete"
+                        ? ""
+                        : success.reviewBackfilled
+                          ? `Review added to ${success.title}.`
+                          : `Added ${success.title} to My Books.`,
+                    );
+                  }}
+                />
+              </div>
+              <div className="flex min-w-0 flex-auto flex-wrap items-center gap-3 px-4">
+                {importAction(current) === "inspect" && (
+                  <button
+                    type="button"
+                    className="btn btn-primary min-h-11"
+                    disabled={busy}
+                    onClick={leaveUnchanged}
+                  >
+                    Leave unchanged and {pending.length === 1 ? "finish" : "continue"}
+                  </button>
+                )}
+                {importAction(current) !== "match" && (
+                  <button
+                    type="button"
+                    className="btn btn-outline min-h-11"
+                    disabled={busy}
+                    onClick={skipCurrent}
+                  >
+                    Skip for now
+                  </button>
+                )}
+                {(pending.length > 1 || importAction(current) !== "inspect") && (
+                  <button
+                    type="button"
+                    className="focus-ring min-h-11 text-sm text-muted-foreground"
+                    aria-expanded={optionsOpen}
+                    aria-controls="matching-options"
+                    onClick={() => setOptionsOpen(!optionsOpen)}
+                  >
+                    <span aria-hidden="true">{optionsOpen ? "▾ " : "▸ "}</span>More options
+                  </button>
+                )}
+              </div>
+              <div
+                id="matching-options"
+                hidden={!optionsOpen}
+                className="order-last w-full min-w-0 px-4 pb-3"
+              >
+                <div className="flex flex-col-reverse items-start gap-2 rounded-lg bg-muted/50 p-3 text-sm">
+                  {importAction(current) !== "inspect" && (
+                    <button
+                      type="button"
+                      className="min-h-11 underline"
+                      disabled={busy}
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            `Leave “${current.title}” off this list? It won’t come up again in this import. Nothing in My Books will change.`,
+                          )
+                        )
+                          return;
+                        leaveUnchanged();
+                      }}
+                    >
+                      Leave out of import
+                    </button>
+                  )}
+                  {pending.length > 1 && (
+                    <label className="flex w-full min-w-0 flex-col gap-2">
+                      Jump to another book
+                      <select
+                        className="min-h-11 w-full min-w-0 rounded-md border border-foreground/20 bg-card pl-2 pr-8"
+                        disabled={busy}
+                        value={String(position)}
+                        onChange={(e) => {
+                          const index = Number((e.target as HTMLSelectElement).value);
+                          if (remember) saveList(pending, index);
+                          goTo(index);
+                        }}
+                      >
+                        {pending.map((row, i) => (
+                          <option key={i} value={String(i)}>
+                            {i + 1}. {row.title} — {row.author}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            pending.length > 0 && (
+              <div className="w-full p-4">
+                <p>
+                  You’ve reached the end. You can try the skipped books again whenever you’re ready.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary mt-3 min-h-11"
+                  onClick={() => goTo(0)}
+                >
+                  Try skipped books again
+                </button>
+              </div>
+            )
+          )}
+          {pending.length > 0 && storageKey && (
+            <div className="px-4 pb-2 text-sm">
+              {remember ? (
+                <>
+                  <p>
+                    Progress saved in this browser. Come back through{" "}
+                    <strong>My Books → Import books</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    className="min-h-11 underline"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Remove the saved list from this browser? You can keep matching until you leave this page. My Books won’t change.",
+                        )
+                      )
+                        store([]);
+                    }}
+                  >
+                    Remove saved list
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="min-h-11 underline underline-offset-4"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          "Save the remaining books and their reviews in this browser? Only do this on a device you trust.",
+                        )
+                      )
+                        saveList(pending, position, true);
+                    }}
+                  >
+                    Save for later
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {ready && (progress || rows.length > 0 || notice) && (
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            className={pending.length ? "btn btn-outline min-h-11" : "btn btn-primary min-h-11"}
+            href="/my-books"
+            target={pending.length ? "_blank" : undefined}
+            rel="noopener"
+          >
+            {pending.length ? "Open My Books in a new tab" : "Go to My Books"}
+          </a>
+          {(!progress || progress.stage === "complete") && (
+            <button
+              className="btn btn-outline min-h-11"
+              type="button"
+              disabled={busy}
+              onClick={onImportMore}
+            >
+              Import another list
+            </button>
+          )}
+          {progress?.stage === "complete" && progress.shareText && successRows.length > 0 && (
+            <a
+              className="inline-flex min-h-11 items-center underline"
+              href={`https://bsky.app/intent/compose?text=${progress.shareText}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Share on Bluesky
+            </a>
+          )}
         </div>
       )}
 
-      {/* Successfully imported — same desktop table layout as LibraryTable */}
+      {/* Keep the report open when readers check a book. */}
       {successRows.length > 0 && (
-        <div className="card overflow-hidden">
-          <div className="card-header border-b border-border">
-            <span className="font-semibold text-foreground">
-              Books in library ({successRows.length})
+        <section className="overflow-hidden rounded-xl bg-card shadow-sm">
+          <h2 className="flex items-baseline gap-2 px-5 pt-5 pb-2 text-lg font-semibold">
+            Books in library
+            <span className="text-sm font-normal text-muted-foreground tabular-nums">
+              {successRows.length}
             </span>
-          </div>
+          </h2>
           {/* Desktop: table view */}
           <div className="hidden md:block max-h-[480px] overflow-y-auto">
-            <table className="table w-full table-fixed">
-              <thead className="sticky top-0 z-10 bg-muted">
+            <table className="w-full table-fixed text-left [&_select]:border-0 [&_select]:bg-transparent [&_select]:pr-8 [&_select]:text-sm [&_select]:text-inherit [&_select]:shadow-none [&_select:hover]:bg-foreground/5 [&_option]:text-foreground [&_option]:bg-card">
+              <thead className="sticky top-0 z-10 bg-card text-sm text-muted-foreground [&_th]:py-2 [&_th]:font-medium">
                 <tr>
-                  <th
-                    className="px-4 py-2 text-left text-sm font-semibold text-foreground"
-                    style={{ width: "50%" }}
-                  >
+                  <th scope="col" className="px-5">
                     Book
                   </th>
-                  <th
-                    className="px-4 py-2 text-left text-sm font-semibold text-foreground"
-                    style={{ width: "18%" }}
-                  >
+                  <th scope="col" className="w-40 px-4">
                     Status
                   </th>
-                  <th
-                    className="px-4 py-2 text-left text-sm font-semibold text-foreground"
-                    style={{ width: "22%", minWidth: "120px" }}
-                  >
+                  <th scope="col" className="w-44 px-4">
                     Rating
                   </th>
-                  <th
-                    className="px-4 py-2 text-left text-sm font-semibold text-foreground"
-                    style={{ width: "10%" }}
-                  >
-                    Actions
+                  <th scope="col" className="w-16">
+                    <span className="sr-only">Actions</span>
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border bg-card">
+              <tbody>
                 {successRows.map((row) => (
                   <SuccessRow
                     key={(row as any).hiveId}
@@ -881,7 +1493,7 @@ export const ImportTableApp: FC = () => {
               />
             ))}
           </div>
-        </div>
+        </section>
       )}
     </div>
   );

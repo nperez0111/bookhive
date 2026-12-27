@@ -88,7 +88,7 @@ document.addEventListener("DOMContentLoaded", () => {
       import("./components/import/ImportTableApp").then(
         ({ ImportTableApp }): Mount<void> =>
           (el) =>
-            render(<ImportTableApp />, el),
+            render(<ImportTableApp viewer={el.dataset["viewer"]} />, el),
       ),
   });
 

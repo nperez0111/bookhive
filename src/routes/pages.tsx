@@ -129,7 +129,7 @@ const app = new Hono<AppEnv>()
         { title: "Unauthorized" },
       );
     }
-    return c.render(<LibraryImport />, {
+    return c.render(<LibraryImport viewer={agent.did} />, {
       title: "BookHive | Import",
       description: "Import your library from Goodreads, StoryGraph, or Hardcover to BookHive",
     });
