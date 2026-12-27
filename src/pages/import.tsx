@@ -2,114 +2,130 @@ import { type FC } from "hono/jsx";
 import { Script } from "./utils/script";
 import { Spinner } from "./components/icons";
 
-export const LibraryImport: FC = () => {
+export const LibraryImport: FC<{ viewer?: string }> = ({ viewer }) => {
   return (
     <div class="space-y-6">
       {/* Dynamic table mount; hidden until import starts */}
-      <div id="import-table" class="hidden" />
+      <div id="import-table" data-viewer={viewer} class="hidden" />
 
-      <div id="import-card" class="card">
-        <div class="card-body">
-          <h2 class="card-title mb-6">Import your library</h2>
+      <div
+        id="import-card"
+        class="mx-auto max-w-3xl rounded-xl border border-border bg-card p-5 sm:p-8"
+      >
+        <div>
+          <h2 class="mb-2 text-2xl font-semibold">Bring your books to BookHive</h2>
+          <p class="mb-5">
+            We’ll add the books we recognize. If we’re unsure, we’ll show you one book at a time so
+            you can choose a match or skip it.
+          </p>
 
           {/* Service Selection: radio group with visual cards */}
           <div class="mb-6">
-            <p class="text-muted-foreground mb-3 text-sm">Choose where to import from</p>
-            <div class="flex flex-wrap gap-4">
-              <label class="flex cursor-pointer">
+            <p class="mb-3 text-lg font-semibold">1. Where do you keep your book list?</p>
+            <div class="grid gap-3 sm:grid-cols-3">
+              <label class="flex cursor-pointer items-center rounded-lg border border-border px-3 has-checked:border-primary has-checked:bg-primary/10">
                 <input
                   type="radio"
                   name="import-service"
                   value="goodreads"
-                  class="peer sr-only"
+                  class="focus-ring"
                   checked
                 />
-                <div class="card flex flex-1 items-center px-4 py-3 shadow-sm min-h-[44px] transition-[box-shadow,background-color] duration-150 peer-checked:shadow-[0_0_0_2px_var(--primary)] peer-checked:bg-primary/5 hover:shadow-md min-w-[140px]">
-                  <span class="font-medium text-foreground">From Goodreads</span>
-                </div>
+                <span class="flex min-h-11 items-center px-3 font-medium">Goodreads</span>
               </label>
-              <label class="flex cursor-pointer">
-                <input type="radio" name="import-service" value="storygraph" class="peer sr-only" />
-                <div class="card flex flex-1 items-center px-4 py-3 shadow-sm min-h-[44px] transition-[box-shadow,background-color] duration-150 peer-checked:shadow-[0_0_0_2px_var(--primary)] peer-checked:bg-primary/5 hover:shadow-md min-w-[140px]">
-                  <span class="font-medium text-foreground">From StoryGraph</span>
-                </div>
+              <label class="flex cursor-pointer items-center rounded-lg border border-border px-3 has-checked:border-primary has-checked:bg-primary/10">
+                <input type="radio" name="import-service" value="storygraph" class="focus-ring" />
+                <span class="flex min-h-11 items-center px-3 font-medium">StoryGraph</span>
               </label>
-              <label class="flex cursor-pointer">
-                <input type="radio" name="import-service" value="hardcover" class="peer sr-only" />
-                <div class="card flex flex-1 items-center px-4 py-3 shadow-sm min-h-[44px] transition-[box-shadow,background-color] duration-150 peer-checked:shadow-[0_0_0_2px_var(--primary)] peer-checked:bg-primary/5 hover:shadow-md min-w-[140px]">
-                  <span class="font-medium text-foreground">From Hardcover</span>
-                </div>
+              <label class="flex cursor-pointer items-center rounded-lg border border-border px-3 has-checked:border-primary has-checked:bg-primary/10">
+                <input type="radio" name="import-service" value="hardcover" class="focus-ring" />
+                <span class="flex min-h-11 items-center px-3 font-medium">Hardcover</span>
               </label>
             </div>
           </div>
 
           {/* Dynamic Instructions */}
+          <h3 class="mb-2 text-lg font-semibold">2. Download a copy of your list</h3>
           <div id="goodreads-instructions" class="mb-6">
-            <p class="text-muted-foreground text-sm">
-              To import your Goodreads library, first{" "}
+            <p>
               <a
                 href="https://www.goodreads.com/review/import"
-                class="font-medium text-primary hover:underline"
+                class="font-semibold underline underline-offset-4"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                export your library from Goodreads
-              </a>
-              , then upload the CSV file below. Re-importing can fill missing reviews and correct
-              reading statuses and dates affected by the earlier Goodreads export change. BookHive
-              uses Date Read as the finish date. The standard Goodreads CSV omits start dates and
-              individual reread dates. Date Added is when you shelved the book.
+                Open Goodreads in a new tab
+              </a>{" "}
+              and sign in. Select <strong>Export Library</strong>. Wait for a link called{" "}
+              <strong>goodreads_library_export.csv</strong> to appear. Select that link to download
+              your list, then come back here.
             </p>
-            <label class="mt-4 flex min-h-10 cursor-pointer items-start gap-3">
-              <input
-                type="checkbox"
-                id="prefer-goodreads"
-                autocomplete="off"
-                class="focus-ring mt-1"
-              />
-              <span>
-                <span class="block font-medium">Use my Goodreads version</span>
-                <span class="block text-sm text-muted-foreground">
-                  Replace the status, finish date, rating and review on matching books. An empty
-                  date or review clears yours, and an unrated book loses its rating. BookHive keeps
-                  your progress, ownership and reread history.
+            <details id="goodreads-options" class="mt-2">
+              <summary class="cursor-pointer py-3 font-medium underline">
+                Already have books on BookHive?
+              </summary>
+              <p>
+                Leave the box below unchecked to keep your ratings and reviews. We can still fill
+                missing reviews and correct reading statuses and dates affected by an earlier
+                import. Goodreads includes the finish date (Date Read), but leaves out start dates
+                and individual reread dates. Date Added is when you shelved the book.
+              </p>
+              <label class="mt-4 flex min-h-10 cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  id="prefer-goodreads"
+                  autocomplete="off"
+                  class="focus-ring mt-1"
+                />
+                <span>
+                  <span class="block font-medium">Use my Goodreads version</span>
+                  <span class="block text-sm text-muted-foreground">
+                    Replace the status, finish date, rating and review on matching books. An empty
+                    date or review clears yours, and an unrated book loses its rating. BookHive
+                    keeps your progress, ownership and reread history.
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+            </details>
           </div>
 
           <div id="storygraph-instructions" class="mb-6 hidden">
-            <p class="text-muted-foreground text-sm">
-              To import your StoryGraph library, go to your{" "}
+            <p>
               <a
                 href="https://app.thestorygraph.com/user-export"
-                class="font-medium text-primary hover:underline"
+                class="font-semibold underline underline-offset-4"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                User Export
+                Open StoryGraph in a new tab
               </a>{" "}
-              page and export your library as CSV, then upload it below.
+              and sign in. Request an export of your books. When StoryGraph gives you a download
+              link, save the file, then come back here.
             </p>
           </div>
 
           <div id="hardcover-instructions" class="mb-6 hidden">
-            <p class="text-muted-foreground text-sm">
-              To import your Hardcover library,{" "}
+            <p>
               <a
                 href="https://hardcover.app/account/exports"
-                class="font-medium text-primary hover:underline"
+                class="font-semibold underline underline-offset-4"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                export your library from Hardcover
-              </a>
-              , then upload the CSV file below.
+                Open Hardcover in a new tab
+              </a>{" "}
+              and sign in. Request an export of your books. Choose CSV if asked, download the file,
+              then come back here.
             </p>
           </div>
 
+          <h3 class="mb-2 text-lg font-semibold">3. Choose the file you downloaded</h3>
+          <p class="mb-3">
+            Look in <strong>Downloads</strong> for the newest file ending in <strong>.csv</strong>.
+            That’s your book list. You don’t need to open it. Choosing it starts the import.
+          </p>
           <p class="mb-4 text-sm text-muted-foreground">
-            To troubleshoot imports, BookHive temporarily keeps a private copy of your entire CSV
+            To troubleshoot imports, BookHive temporarily keeps a private copy of your entire file
             linked to your account, even if the import fails. Remove any private notes you don’t
             want to share before uploading.{" "}
             <a class="underline" href="/privacy-policy">
@@ -124,9 +140,10 @@ export const LibraryImport: FC = () => {
             tabindex={0}
             aria-describedby="import-file-error"
           >
-            <span id="import-label" class="text-sm font-medium text-foreground">
-              Drop CSV here or click to choose
+            <span id="import-label" class="btn btn-primary min-h-11">
+              Choose my book list
             </span>
+            <span class="mt-2 text-sm">or drag the file here</span>
             <span
               id="importing-label"
               class="hidden items-center gap-2 text-sm font-medium text-foreground"
@@ -162,6 +179,12 @@ export const LibraryImport: FC = () => {
               ) as HTMLInputElement | null;
               const storygraphInstructions = document.getElementById("storygraph-instructions");
               const hardcoverInstructions = document.getElementById("hardcover-instructions");
+              const options = document.getElementById(
+                "goodreads-options",
+              ) as HTMLDetailsElement | null;
+              options?.addEventListener("toggle", () => {
+                if (!options.open && preferGoodreads) preferGoodreads.checked = false;
+              });
 
               function updateSelection() {
                 const selectedService = document.querySelector(
@@ -229,7 +252,8 @@ export const LibraryImport: FC = () => {
                 if (fileError) fileError.textContent = "";
                 if (files.length !== 1 || !/\.csv$/i.test(files[0]!.name)) {
                   if (fileError)
-                    fileError.textContent = "Choose one CSV export file (.csv) to import.";
+                    fileError.textContent =
+                      "Choose one CSV file. Look in Downloads for the book list ending in .csv. If it’s missing, repeat step 2.";
                   importFile.value = "";
                   return;
                 }

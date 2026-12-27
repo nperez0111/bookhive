@@ -93,6 +93,8 @@ export type ImportCompleteEvent = ImportEventBase & {
 export type ImportErrorEvent = ImportEventBase & {
   event: "import-error";
   error: string;
+  code?: "rate_limited";
+  retryAt?: number;
 };
 
 export type ImportEvent =

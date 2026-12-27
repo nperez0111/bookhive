@@ -991,6 +991,65 @@ describe("confirmed CSV saves", () => {
   }
 });
 
+describe("PDS rate limits", () => {
+  for (const phase of ["scan", "batch", "repair"]) {
+    it(`stops during ${phase} without fallback or false completion`, async () => {
+      const { db, sqlite } = await createTestDb();
+      const agent = createMockAgent();
+      const reset = Math.ceil(Date.now() / 1000) + 3600;
+      const limited = async () => ({
+        ok: false as const,
+        status: phase === "scan" ? 429 : 400,
+        data: { error: phase === "scan" ? "UnknownXRPCError" : "RateLimitExceeded" },
+        headers: new Headers(
+          phase === "scan" ? { "retry-after": "120" } : { "ratelimit-reset": String(reset) },
+        ),
+      });
+      if (phase === "scan") agent.get = limited;
+      agent.post = limited;
+      mockUpdateBookRecords.mockClear();
+      mockUpdateBookRecord.mockClear();
+      if (phase === "batch")
+        mockUpdateBookRecords.mockImplementationOnce(async ({ agent }) => {
+          await agent.post("com.atproto.repo.applyWrites");
+        });
+      try {
+        const rows = ["Book Id,Title,Author,My Review"];
+        for (let i = 0; i < 10; i++) {
+          seedHiveBook(sqlite, `bk_new${i}`, `Title ${i}`, "Author");
+          rows.push(`${i + 1},Title ${i},Author,`);
+        }
+        rows.push("1,Title 0,Author,Recovered");
+        const events: any[] = [];
+        const start = Date.now();
+        await processGoodreadsImport({
+          ctx: createMockCtx(db),
+          agent,
+          csvData: new TextEncoder().encode(rows.join("\n")).buffer,
+          onSSE: (data) => {
+            events.push(JSON.parse(data));
+          },
+        });
+        expect(events.at(-1)).toMatchObject({
+          event: "import-error",
+          stage: "error",
+          code: "rate_limited",
+        });
+        expect(events.at(-1).retryAt).toBeGreaterThanOrEqual(start + 120000);
+        if (phase !== "scan") expect(events.at(-1).retryAt).toBe(reset * 1000);
+        expect(events.filter((e) => e.event === "import-error")).toHaveLength(1);
+        expect(events.some((e) => e.event === "import-complete")).toBe(false);
+        expect(events.filter((e) => e.event === "book-upload")).toHaveLength(
+          phase === "repair" ? 10 : 0,
+        );
+        expect(mockUpdateBookRecord).not.toHaveBeenCalled();
+      } finally {
+        await db.destroy();
+      }
+    });
+  }
+});
+
 describe("catalogue-first CSV matching", () => {
   for (const [name, processImport, csv, books] of [
     [

@@ -29,7 +29,10 @@ export function PrivacyPolicy() {
           <strong>CSV imports</strong>: We temporarily keep the entire file you upload, including
           private notes and unused columns, with your account identifier (DID), upload time and
           import settings. BookHive operators can use this copy to reproduce and troubleshoot import
-          problems, including failed imports. The file is not public.
+          problems, including failed imports. The file is not public. If you choose “Save for
+          later”, this browser also keeps unfinished matches, including reviews, under your account
+          identifier until you finish, remove the list or clear site data. Signing out leaves this
+          copy on the device.
         </li>
         <li class="mb-2">
           <strong>Cookies for authentication</strong>: We set cookies only after you initiate a

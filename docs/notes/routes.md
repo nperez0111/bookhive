@@ -124,8 +124,22 @@ Missing or malformed ratings, blank or malformed counts, invalid calendar dates 
 a correction. Before writing, `goodreads_bursts:<did>` records eligible URI/CID pairs
 in SQLite KV so an interrupted run can resume even after fewer than five candidates
 remain. All other checks still apply. Subsequent scans drop stale revisions; account
-deletion clears the key. Browser results live only in component state; on mount the
-import island deletes the old shared localStorage entry without reading it.
+deletion clears the key. The import island deletes the old shared localStorage entry
+without reading it. “More options” holds the book picker and permanent skip for this
+import. Confirming “Save for later” opts into one unfinished queue per browser and
+viewer (`bookhive:matching:v1:<DID>`). The same queue holds matches, review-only choices
+and books that can only be inspected and left unchanged. Unfinished rows including
+review text persist alongside the original total. The meter counts automatic successes
+plus manual decisions across all three kinds of rows.
+Skipping and jumping leave the count unchanged. Older array-only saves start with
+the remaining list as their total. When matching ends, replace the meter with the
+counts of new, existing and deliberately unchanged books. A resumed queue only
+reports outcomes since the reader returned.
+Restore in saved order (current first), never
+replay writes on load. Skip keeps a row; leaving it out removes it. Successful writes
+remove resolved rows and invalidate sibling review revisions. Clearing or finishing
+removes the saved list. Sign-out does not erase it; account scoping prevents accidental
+cross-account display, not access by someone with local browser storage access.
 
 Duplicate Goodreads rows retain the first nonblank review in a batch. Ambiguous PDS
 records, invalid merged records and failed writes are reported separately from
@@ -139,7 +153,14 @@ index so a later row targets the same key and CID. Manual matching uses `createO
 skipping automatic date stamps. For edition conflicts the worker includes `canMatch`
 and the original retry fields only for new candidates without a known personal edition,
 invalid target or pending create, and with valid replacement data if requested. Search
-is editable; the report uses the confirmed book state after selection.
+starts automatically for the current matchable row only and remains editable. Search
+by title first: including the author often returns study guides. Retry with both if
+needed. Only a unique title and primary author match gets a single suggestion. If
+automatic search finds it in My Books, `getBook` must confirm the viewer's record,
+book ID and supplied reading details before advancing without a write. Preserve any
+earlier success for that book. Ambiguous or unverified results stay open. “Choose”
+saves immediately; advance only after the server returns the saved book. Skipping
+cancels the outstanding search. Review-only and inspection rows never start searches.
 
 The web report separates unmatched titles, edition conflicts and errors. Keep CSV row
 numbers on conflicts so two editions of a title can show distinct reviews. When the
@@ -152,6 +173,12 @@ Only explicit XRPC validation rejections permit batch fallback. Lost or incomple
 the job rather than blindly creating again. Only confirmed saves emit `book-upload`
 events or increase the imported count. Failed attempts still advance processed-row accounting
 and remain in the failure report; an attempted write is never reported as a successful upload.
+The import worker stops new reader PDS requests on HTTP 429 or `RateLimitExceeded`,
+including during enumeration, repairs and individual fallback. In-flight repairs can
+finish. One terminal `import-error` (`code: rate_limited`) tells the reader to upload
+the same file later, using `Retry-After` or `RateLimit-Reset` when supplied. This is
+a fresh scan of saved records, not an automatic resume. Jetstream runs independently;
+mirror lag and the five-minute timeout do not establish a rate limit.
 Imports enumerate only book records from the PDS in pages, preserving their
 original record keys. Worker progress messages await SSE acknowledgement, so slow readers
 cannot accumulate an unbounded cross-thread message queue. Remaining retained input/report

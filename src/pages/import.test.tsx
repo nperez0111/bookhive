@@ -8,7 +8,9 @@ test("CSV input label contains instructions, with import code outside its access
   const html = await (await app.request("/")).text();
   const label = html.match(/<label\b[^>]*id="import-controls"[\s\S]*?<\/label>/)?.[0];
   expect(label).toContain('id="import-file"');
-  expect(label).toContain("Drop CSV here or click to choose");
+  expect(label).toContain("Choose my book list");
+  expect(html).toContain("Export Library");
+  expect(html).toContain("Downloads");
   expect(label).not.toContain("<script");
   expect(label).not.toContain("dispatchImportEvent");
   expect(html).toContain("dispatchImportEvent");
