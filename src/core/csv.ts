@@ -3,6 +3,7 @@ import { parse } from "csv-parse";
 import { isValid, parseISO } from "date-fns";
 import { BOOK_STATUS, type BookStatus } from "../constants";
 import { displayRatingToStars } from "./rating";
+import { dateInputToISO } from "../lib/dateInput";
 
 /** Validate the header before permissive row parsers can silently skip every row. */
 export function csvHeaderProblem(
@@ -278,7 +279,7 @@ export function getGoodreadsCsvParser() {
           if (!value) return null;
           // Keep malformed cells distinct from an explicitly empty Date Read.
           if (!/^\d{4}([/-])\d{2}\1\d{2}$/.test(value)) return new Date(NaN);
-          return parseISO(value.replaceAll("/", "-"));
+          return parseISO(dateInputToISO(value.replaceAll("/", "-")));
         }
         case "additionalAuthors":
         case "bookshelves":

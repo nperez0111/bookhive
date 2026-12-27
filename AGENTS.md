@@ -290,13 +290,17 @@ See `docs/notes/domain-rules-and-write-paths.md` for the concurrency boundary.
 
 Unstorage mounts: `search:` (in-memory LRU), `profile:` (per-process LRU, 10,000 entries / 30d TTL), `identity:`, `follows_sync:`, `auth_session:`, `auth_state:`, `book_lock:`, `sync_pending:`, `sync_token:`, `page:` (anon page cache). All other mounts use SQLite (`src/sqlite-kv.ts`), VACUUMed on startup by primary worker; incremental vacuum on 15-min sweep. Profile value/freshness share one entry, not separate metadata; see `docs/notes/data-and-caching.md`.
 
+CSV support copies use a separate temporary unstorage filesystem (`src/routes/importCapture.ts`).
+See `docs/notes/routes.md` for extraction, privacy and lifetime.
+
 `sync_pending:` is legacy import-only; queue guarantees, cleanup and rollout limits:
 `docs/notes/e-reader-and-sync.md`.
 
 `goodreads_bursts:<did>` in the default SQLite KV stores exact eligible revisions for
 interrupted import corrections; see `docs/notes/routes.md`.
 Goodreads imports keep the CSV edition on newly matched records. For edition conflicts,
-the web report can offer a reader-confirmed, revision-checked review-only update.
+the web report can offer create-only matching for new books or a reader-confirmed,
+revision-checked review-only update for existing books. See `docs/notes/routes.md`.
 
 ### Module layers (`src/lib`, `src/core`, `src/data`, `src/services`)
 

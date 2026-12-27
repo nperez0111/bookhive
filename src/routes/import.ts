@@ -15,6 +15,7 @@ import { env } from "../env";
 import { activeOperations, importBatchDuration, LABEL } from "../metrics";
 import { jsonUnauthorized } from "./authResponse";
 import { runImportWorker } from "./importLifecycle";
+import { captureImport } from "./importCapture";
 import type { StoredSession } from "@atcute/oauth-node-client";
 import { Semaphore, SemaphoreFullError } from "../lib/semaphore";
 import {
@@ -61,6 +62,10 @@ async function handleImport(
   const storedSession = await ctx.kv.get<StoredSession>(`auth_session:${admission.did}`);
   if (!storedSession) return jsonUnauthorized(c);
 
+  // Finish reading the buffer before transferring ownership to the worker.
+  ctx.addWideEventContext({
+    import_capture: await captureImport(admission.did, type, csvData, preferGoodreads),
+  });
   admission.running = true;
   return streamSSE(c, async (stream) => {
     // default to goodreads

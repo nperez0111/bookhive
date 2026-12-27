@@ -105,12 +105,11 @@ export function legacyGoodreadsRepair(
     return;
   }
 
-  // CSV dates are parsed in the worker's local time; compare calendar days
-  // independently of the timezone the worker is running in today.
+  // Compare the CSV calendar day with the old writer's local midnight.
   const added = Date.UTC(
-    book.dateAdded.getFullYear(),
-    book.dateAdded.getMonth(),
-    book.dateAdded.getDate(),
+    book.dateAdded.getUTCFullYear(),
+    book.dateAdded.getUTCMonth(),
+    book.dateAdded.getUTCDate(),
   );
   const offset = added - Date.parse(record.finishedAt);
   if (offset !== 3_600_000 && offset !== 7_200_000) return;

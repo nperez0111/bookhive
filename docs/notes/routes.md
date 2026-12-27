@@ -52,6 +52,20 @@ Multipart ebook uploads and CSV imports authenticate and acquire separate, zero-
 one-job-per-web-process admissions before parsing their bodies. Actual received bytes are
 bounded before `formData()` materializes a file, including requests without Content-Length.
 Admissions span upload processing or the import worker/SSE lifetime, not just parsing.
+
+`importCapture.ts` saves the entire uploaded file after size, form and session checks,
+before parsing or transferring the buffer. This includes failed imports, private notes and
+unused columns. The unstorage `fs-lite` root is private (0700), outside the public directory
+and durable KV. In the container look under
+`/tmp/bookhive-imports/did%3Aplc%3A…/<epoch-ms>-<source>[-replace]-<uuid>.csv`
+(`os.tmpdir()` on other hosts; `-replace` means `preferGoodreads`). Use `docker cp`
+with the exact path to extract a support copy. Treat it as private, delete extracted copies
+after troubleshooting and remove the DID directory on a deletion request. No download
+endpoint or automatic expiry. Container replacement discards these files; a restart can
+preserve them. Only `import_capture` outcome goes to telemetry. Writes are best effort:
+skip unsafe directories or less than 1 GiB remaining after the write. A `.part` file is
+incomplete and should be ignored.
+
 CSV processing counts in a first pass, then processes bounded row groups; its unmatched report
 is still complete. All three importers check the existing exact raw-title/author catalogue match
 before searching externally, and recheck after a miss is searched. Goodreads also accepts
@@ -75,6 +89,10 @@ This avoids spending the five-minute job budget on searches for books already in
 it does not make the job resumable or remove its total deadline. Previously confirmed ten-book
 batches remain saved after interruption, so a timeout can leave a partially imported library.
 Manual retries use the original CSV row for status and other details, never a reconstructed shelf.
+Goodreads calendar dates use noon UTC regardless of the worker timezone. Date Read supplies
+the finish date; Date Added is never a substitute for a start or finish. The hydrated web
+date inputs display automatic timestamps in local time, preserving exact noon and midnight
+UTC as calendar dates for current and legacy imports.
 Goodreads columns are mapped by header: removing Average Rating shifted My Review into
 Exclusive Shelf and Date Added into Date Read in the original positional parser.
 Malformed row widths or missing titles/authors abort the counting pass before any writes.
@@ -117,7 +135,11 @@ checks the prior CID and preserves local ownership and pending reading progress.
 distinguish these writes from new books and unchanged matches.
 Batch acknowledgements and individual create-only fallback saves extend the in-job record
 index so a later row targets the same key and CID. Manual matching uses `createOnly` on
-`POST /api/update-book` under the book lock, rejecting existing library entries.
+`POST /api/update-book` under the book lock, rejecting existing library entries and
+skipping automatic date stamps. For edition conflicts the worker includes `canMatch`
+and the original retry fields only for new candidates without a known personal edition,
+invalid target or pending create, and with valid replacement data if requested. Search
+is editable; the report uses the confirmed book state after selection.
 
 The web report separates unmatched titles, edition conflicts and errors. Keep CSV row
 numbers on conflicts so two editions of a title can show distinct reviews. When the

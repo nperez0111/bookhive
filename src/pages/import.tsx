@@ -56,7 +56,9 @@ export const LibraryImport: FC = () => {
                 export your library from Goodreads
               </a>
               , then upload the CSV file below. Re-importing can fill missing reviews and correct
-              reading statuses and dates affected by the earlier Goodreads export change.
+              reading statuses and dates affected by the earlier Goodreads export change. BookHive
+              uses Date Read as the finish date. The standard Goodreads CSV omits start dates and
+              individual reread dates. Date Added is when you shelved the book.
             </p>
             <label class="mt-4 flex min-h-10 cursor-pointer items-start gap-3">
               <input
@@ -106,6 +108,14 @@ export const LibraryImport: FC = () => {
             </p>
           </div>
 
+          <p class="mb-4 text-sm text-muted-foreground">
+            To troubleshoot imports, BookHive temporarily keeps a private copy of your entire CSV
+            linked to your account, even if the import fails. Remove any private notes you don’t
+            want to share before uploading.{" "}
+            <a class="underline" href="/privacy-policy">
+              Privacy policy
+            </a>
+          </p>
           {/* File upload: keyboard-accessible picker and drop zone */}
           <label
             id="import-controls"
