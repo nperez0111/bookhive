@@ -26,6 +26,12 @@ export function PrivacyPolicy() {
       <h2 class="text-foreground mt-8 mb-2 text-2xl font-semibold">Information We Collect</h2>
       <ul class="text-muted-foreground mb-4 list-inside list-disc">
         <li class="mb-2">
+          <strong>CSV imports</strong>: We temporarily keep the entire file you upload, including
+          private notes and unused columns, with your account identifier (DID), upload time and
+          import settings. BookHive operators can use this copy to reproduce and troubleshoot import
+          problems, including failed imports. The file is not public.
+        </li>
+        <li class="mb-2">
           <strong>Cookies for authentication</strong>: We set cookies only after you initiate a
           login session. These cookies are used strictly to keep you logged in and to operate the
           service. We do not set any cookies before you start a session, and we do not use cookies
@@ -46,6 +52,10 @@ export function PrivacyPolicy() {
       </p>
 
       <h2 class="text-foreground mt-8 mb-2 text-2xl font-semibold">Data Storage and Retention</h2>
+      <p class="text-muted-foreground mb-4">
+        Import files stay in temporary server storage until removed or the server container is
+        replaced. There is no fixed expiration date. You can request deletion using the email below.
+      </p>
       <p class="text-muted-foreground mb-4">
         Your social graph and content live on your PDS via ATProto. We may temporarily cache public
         data and minimal session information on our servers to provide the service efficiently. We
@@ -76,7 +86,7 @@ export function PrivacyPolicy() {
         changes.
       </p>
 
-      <p class="text-muted-foreground text-sm">Last updated: 2025-08-25</p>
+      <p class="text-muted-foreground text-sm">Last updated: 2026-12-27</p>
     </div>
   );
 }

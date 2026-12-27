@@ -18,6 +18,7 @@ export type ImportBookSuccess = {
 };
 
 export type ImportBookFailure = {
+  canMatch?: boolean;
   rowNumber?: number;
   reviewCid?: string;
   targetTitle?: string;

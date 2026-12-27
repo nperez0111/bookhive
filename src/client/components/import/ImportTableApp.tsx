@@ -30,6 +30,8 @@ const FailedRow: FC<{
   onResolved: (success: Extract<ImportRow, { success: true }>) => void;
 }> = ({ row, onResolved }) => {
   const getReasonText = (reason?: string): string | null => {
+    if (reason === "edition_conflict")
+      return `Check the edition${row.edition ? ` (Goodreads ${row.edition})` : ""}. Choose a book to add with your CSV details.`;
     if (reason === "no_match") return "No exact catalogue match. Choose a book to add it.";
     if (!reason) return null;
     switch (reason) {
@@ -42,7 +44,8 @@ const FailedRow: FC<{
     }
   };
   const reasonText = getReasonText(row.reason);
-  const query = encodeURIComponent(`${row.title} ${row.author}`);
+  const initialQuery = `${row.title} ${row.author}`;
+  const [query, setQuery] = useState(initialQuery);
   const [isOpen, setOpen] = useState(false);
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -62,10 +65,11 @@ const FailedRow: FC<{
     setFailed(false);
     setSaveError("");
     try {
-      let found = await searchOnce(query);
+      let found = await searchOnce(encodeURIComponent(query.trim()));
       // Retry on title alone — an author the catalogue spells differently is
       // the common miss.
-      if (!found.length) found = await searchOnce(encodeURIComponent(row.title));
+      if (!found.length && query === initialQuery)
+        found = await searchOnce(encodeURIComponent(row.title));
       setResults(found);
     } catch {
       setResults([]);
@@ -75,54 +79,39 @@ const FailedRow: FC<{
     }
   };
 
-  const resolveImport = async (hiveId: string) => {
+  const [saving, setSaving] = useState(false);
+  const resolveImport = async (hiveId: string, coverImage?: string) => {
+    setSaving(true);
+    setSaveError("");
     try {
       const res = await writeBook(hiveId, {
         createOnly: true,
         owned: row.owned,
-        title: row.title,
-        authors: row.author,
         status: row.status,
         finishedAt: row.finishedAt,
         stars: row.stars,
         review: row.review,
       });
-      if (!res.ok) {
-        setSaveError(res.message);
+      if (!res.ok || !res.userBook) {
+        setSaveError(res.ok ? "Check your library before retrying." : res.message);
         return;
       }
-      // The write has landed. This second call only fetches the catalogue's cover and canonical spelling, so its failure must not lose the match.
-      let b: any = null;
-      try {
-        const bookRes = await fetch(`/xrpc/buzz.bookhive.searchBooks?id=${hiveId}&limit=1`);
-        if (bookRes.ok) {
-          const data = await bookRes.json();
-          const arr = Array.isArray(data) ? data : (data?.books ?? []);
-          b = arr[0] ?? null;
-        }
-      } catch {
-        b = null;
-      }
-      if (b) {
-        onResolved({
-          success: true,
-          hiveId: b.id,
-          title: b.title,
-          authors: b.authors,
-          coverImage: b.cover ?? b.thumbnail ?? undefined,
-        } as any);
-        setOpen(false);
-      } else {
-        onResolved({
-          success: true,
-          hiveId,
-          title: row.title,
-          authors: row.author,
-        } as any);
-        setOpen(false);
-      }
+      const saved = res.userBook;
+      onResolved({
+        success: true,
+        hiveId: saved.hiveId,
+        title: saved.title,
+        authors: saved.authors,
+        coverImage,
+        stars: saved.stars ?? undefined,
+        status: saved.status ?? undefined,
+        finishedAt: saved.finishedAt ?? undefined,
+        review: saved.review ?? undefined,
+      });
     } catch {
       setSaveError("Couldn’t save this book. Check your library before retrying.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -152,7 +141,7 @@ const FailedRow: FC<{
   };
 
   if (
-    row.reason === "edition_conflict" ||
+    (row.reason === "edition_conflict" && !row.canMatch) ||
     row.reason === "review_error" ||
     row.reason === "review_invalid" ||
     row.reason === "repair_error"
@@ -218,7 +207,7 @@ const FailedRow: FC<{
           {reasonText && (
             <div
               className={
-                row.reason === "no_match"
+                row.reason === "no_match" || row.canMatch
                   ? "mt-0.5 text-xs text-muted-foreground"
                   : "mt-0.5 text-xs text-destructive"
               }
@@ -238,9 +227,11 @@ const FailedRow: FC<{
         <button
           type="button"
           className="btn btn-ghost btn-sm shrink-0 whitespace-nowrap"
+          disabled={loading || saving}
+          aria-expanded={isOpen}
           onClick={() => {
             setOpen((v) => !v);
-            if (!isOpen) void search();
+            if (!isOpen && query.trim()) void search();
           }}
         >
           Match book
@@ -248,6 +239,29 @@ const FailedRow: FC<{
       </div>
       {isOpen && (
         <div className="mt-2 rounded-md border border-border bg-card p-2">
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!loading && !saving && query.trim()) void search();
+            }}
+          >
+            <input
+              type="search"
+              className="input min-w-0 flex-1"
+              aria-label={`Search for ${row.title}`}
+              value={query}
+              disabled={loading || saving}
+              onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+            />
+            <button
+              type="submit"
+              className="btn btn-outline btn-sm"
+              disabled={loading || saving || !query.trim()}
+            >
+              Search
+            </button>
+          </form>
           {saveError && (
             <p role="alert" className="p-2 text-sm text-destructive">
               {saveError}
@@ -283,13 +297,19 @@ const FailedRow: FC<{
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <a href={`/books/${b.id}`} className="text-sm text-primary hover:underline">
+                    <a
+                      href={`/books/${b.id}`}
+                      target="_blank"
+                      rel="noopener"
+                      className="text-sm text-primary hover:underline"
+                    >
                       View
                     </a>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm whitespace-nowrap"
-                      onClick={() => resolveImport(b.id)}
+                      disabled={saving}
+                      onClick={() => resolveImport(b.id, b.cover ?? b.thumbnail)}
                     >
                       Use this
                     </button>

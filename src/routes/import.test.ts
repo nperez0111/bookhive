@@ -1,9 +1,16 @@
 import { expect, it } from "bun:test";
+import { chmod, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { SessionClient } from "../auth/client";
 import type { ImportRequest, ImportSseAck, ImportWorkerMessage } from "../workers/import/types";
 
 // Isolate the fake Worker from other route/worker tests in the shared Bun process.
 if (process.env["BOOKHIVE_IMPORT_STREAM_CHECK"] === "1") {
+  const root = await mkdtemp(join(tmpdir(), "bookhive-import-test-"));
+  process.env["TMPDIR"] = root;
+  const captures = join(root, "bookhive-imports");
+  const reader = join(captures, "did%3Aplc%3Astream-test");
   const { Hono } = await import("hono");
   const { testContext, createTestDb } = await import("../test/db");
   const { default: router, getImportAdmissionState } = await import("./import");
@@ -79,6 +86,25 @@ if (process.env["BOOKHIVE_IMPORT_STREAM_CHECK"] === "1") {
     expect((await request("yes")).status).toBe(400);
     await (await request("true")).text();
     expect(FakeWorker.preferGoodreads).toBe(true);
+    const files = await readdir(reader);
+    expect(files).toHaveLength(2);
+    expect(files.some((name) => /^\d+-goodreads-replace-.*\.csv$/.test(name))).toBe(true);
+    for (const name of files) expect(await readFile(join(reader, name), "utf8")).toBe("some,csv");
+
+    const original = new Uint8Array([0xef, 0xbb, 0xbf, 65, 44, 0xff, 0, 13, 10]);
+    for (const source of ["storygraph", "hardcover"]) {
+      const body = new FormData();
+      body.append("export", new File([original], "../private.csv"));
+      await (await app.request(`/import/${source}`, { method: "POST", body })).text();
+      const name = (await readdir(reader)).find((file) => file.includes(`-${source}-`))!;
+      expect(await readFile(join(reader, name))).toEqual(Buffer.from(original));
+    }
+
+    // Fail closed on an unsafe directory without blocking the actual import.
+    await chmod(captures, 0o755);
+    expect(await (await request()).text()).toContain("import-complete");
+    expect(await readdir(reader)).toHaveLength(4);
+    await chmod(captures, 0o700);
 
     const form = new FormData();
     form.append("export", new File(["some,csv"], "books.csv"));
@@ -119,6 +145,7 @@ if (process.env["BOOKHIVE_IMPORT_STREAM_CHECK"] === "1") {
     expect(getImportAdmissionState().active).toBe(0);
   } finally {
     await close();
+    await rm(root, { recursive: true, force: true });
   }
 } else {
   it("holds admission through SSE, acknowledges only flushed events, and terminates on disconnect", async () => {

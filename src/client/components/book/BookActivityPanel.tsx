@@ -2,6 +2,7 @@ import { format } from "date-fns";
 import { useEffect, useRef, useState, type FC } from "hono/jsx/dom";
 
 import type { UserBookView } from "../../../core/userBookView";
+import { toDateInputValue } from "../../../lib/dateInput";
 import { StarRating } from "../StarRating";
 import { useUserBook } from "./BookActionRow";
 import {
@@ -24,7 +25,6 @@ type Draft = {
   finishedAt: string;
 };
 
-const toDateInput = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "");
 const str = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
 
 function draftFrom(view: UserBookView | null, numPages: number | null): Draft {
@@ -36,8 +36,8 @@ function draftFrom(view: UserBookView | null, numPages: number | null): Draft {
     currentChapter: str(p?.currentChapter),
     totalChapters: str(p?.totalChapters),
     percent: str(p?.percent),
-    startedAt: toDateInput(view?.startedAt),
-    finishedAt: toDateInput(view?.finishedAt),
+    startedAt: toDateInputValue(view?.startedAt, true),
+    finishedAt: toDateInputValue(view?.finishedAt, true),
   };
 }
 

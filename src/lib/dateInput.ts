@@ -13,10 +13,17 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * ISO datetime → the `value` of an `<input type="date">`. Empty for null.
  */
-export function toDateInputValue(date: string | null | undefined): string {
+export function toDateInputValue(date: string | null | undefined, local = false): string {
   if (!date) return "";
   const parsed = new Date(date);
-  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const iso = parsed.toISOString();
+  // Preserve calendar values (noon UTC, or midnight in older imports).
+  // Automatic status timestamps instead belong to the reader's local day.
+  if (!local || /T(?:00|12):00:00\.000Z$/.test(iso)) return iso.slice(0, 10);
+  return new Date(parsed.getTime() - parsed.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 10);
 }
 
 /**

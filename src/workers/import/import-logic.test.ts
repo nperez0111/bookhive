@@ -312,7 +312,7 @@ describe("confirmed CSV saves", () => {
           review: "New",
           stars: 9,
           owned: true,
-          finishedAt: new Date("2025/03/15").toISOString(),
+          finishedAt: "2025-03-15T12:00:00.000Z",
         },
       });
       expect(writes[1].record.status).toBe(WANTTOREAD);
@@ -416,6 +416,45 @@ describe("confirmed CSV saves", () => {
     }
   });
 
+  it("offers a create-only match with CSV details for a different catalogue edition", async () => {
+    const { db, sqlite } = await createTestDb();
+    try {
+      seedHiveBook(sqlite, "bk_other", "Other", "Writer");
+      sqlite.exec("UPDATE hive_book SET source='Goodreads',sourceId='9999' WHERE id='bk_other'");
+      const post = mock(async () => ({ ok: false }));
+      const events: any[] = [];
+      await processGoodreadsImport({
+        ctx: createMockCtx(db),
+        agent: {
+          did: "did:plc:test123",
+          get: async () => ({ ok: true, data: { records: [] } }),
+          post,
+        } as unknown as SessionClient,
+        csvData: new TextEncoder().encode(
+          "Book Id,Title,Author,My Review,My Rating,Exclusive Shelf,Date Read,Owned Copies\n123,Other,Writer,Great,4,read,2025/03/15,0",
+        ).buffer,
+        onSSE: (data) => {
+          events.push(JSON.parse(data));
+        },
+      });
+      expect(post).not.toHaveBeenCalled();
+      expect(events.at(-1).failedBookDetails).toMatchObject([
+        {
+          reason: "edition_conflict",
+          canMatch: true,
+          edition: "123",
+          review: "Great",
+          status: FINISHED,
+          stars: 8,
+          owned: false,
+          finishedAt: "2025-03-15T12:00:00.000Z",
+        },
+      ]);
+    } finally {
+      await db.destroy();
+    }
+  });
+
   it("rejects ambiguous catalogue, PDS and CSV identities before modifying identifiers or books", async () => {
     const { db, sqlite } = await createTestDb();
     try {
@@ -458,6 +497,7 @@ describe("confirmed CSV saves", () => {
       });
       expect(post).not.toHaveBeenCalled();
       expect(events.at(-1).failedBookDetails).toHaveLength(6);
+      expect(events.at(-1).failedBookDetails.some((row: any) => row.canMatch)).toBe(false);
       expect(
         events.at(-1).failedBookDetails.filter((row: any) => row.title === "csv"),
       ).toMatchObject([
@@ -668,7 +708,7 @@ describe("confirmed CSV saves", () => {
       expect(writes.map((w) => w.rkey)).toEqual(["unread", "dated", "conflict"]);
       expect(writes[0].record.status).toBe(WANTTOREAD);
       expect(writes[0].record).not.toHaveProperty("finishedAt");
-      const corrected = new Date("2025/03/15").toISOString();
+      const corrected = "2025-03-15T12:00:00.000Z";
       expect(writes[1].record).toMatchObject({
         status: FINISHED,
         finishedAt: corrected,

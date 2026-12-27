@@ -103,6 +103,7 @@ type RepairResults = {
       author: string;
       reason: string;
       rowNumber?: number;
+      canMatch?: boolean;
       review?: string;
       reviewCid?: string;
       targetTitle?: string;
@@ -573,7 +574,20 @@ async function processCsvImport<TBook>({
           matchedBooks.value++;
           const review = source.buildRecord({ book, hiveBook, existingHiveIds }).review;
           const rowNumber = i + j + 1;
+          // A catalogue conflict can still be resolved by choosing a new book.
+          // Never replay the full row as a repair of a personal record.
+          const canMatch =
+            conflict &&
+            !existing &&
+            personalId === undefined &&
+            !bookRecords.invalidHiveIds.has(hiveId) &&
+            !currentBatch.has(hiveId) &&
+            (!edition || /^\d+$/.test(edition)) &&
+            (!source.replacement || replacement);
           repairs.failures.set(`row:${rowNumber}`, {
+            ...(canMatch
+              ? { ...source.toDetails({ book, reason: "edition_conflict" }), canMatch: true }
+              : {}),
             rowNumber,
             edition,
             ...(conflict &&

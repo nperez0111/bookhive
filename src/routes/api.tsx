@@ -146,6 +146,7 @@ const app = new Hono<AppEnv>()
           agent,
           hiveId: hiveId as HiveId,
           createOnly,
+          skipAutoDate: createOnly,
           updates,
         });
         endTime(c, "pds_update_book");

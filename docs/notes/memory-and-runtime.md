@@ -259,7 +259,10 @@ before parsing multipart data. Parsing has an absolute five-minute deadline; tim
 the input and releases admission only after the parser settles. Actual wire bytes, not only Content-Length, are limited; the
 accepted multipart file is still materialized in memory. CSV input remains capped at 50 MiB
 and transferred to its worker. Authentication precedes upload, and the stored OAuth session is
-read again immediately before worker startup to include concurrent token refreshes.
+read again after upload to include concurrent token refreshes. Before worker transfer,
+the route awaits a best-effort raw CSV copy using a view of the same buffer. Temporary
+disk usage accumulates across workers until container replacement or manual removal;
+the free-space check is per write, not a reservation. See `routes.md`.
 Two-pass processing avoids retaining every parsed row, while
 the Goodreads title/author and edition conflict indexes, complete unmatched report, one
 unusually large row and the book-only PDS map (including confirmed creates) can still
