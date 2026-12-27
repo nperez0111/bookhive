@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FC } from "hono/jsx/dom";
 
 import { BOOK_STATUS_MAP } from "../../../constants";
+import { reviewText } from "../../../lib/htmlToText";
 import { displayAuthors, primaryAuthor } from "../../../core/authors";
 import { starsGlyphs, starsToDisplayRating } from "../../../core/rating";
 import {
@@ -90,7 +91,7 @@ export function alreadySaved(
     (row.owned && !saved.owned) ||
     (row.stars && saved.stars !== row.stars) ||
     (row.finishedAt && saved.finishedAt !== row.finishedAt) ||
-    (row.review?.trim() && saved.review?.trim() !== row.review.trim())
+    (row.review?.trim() && reviewText(saved.review ?? "").trim() !== row.review.trim())
   )
     return;
   return {
@@ -107,13 +108,34 @@ export function alreadySaved(
   };
 }
 
+export function matchInstructions(
+  row: ImportBookFailure,
+  results: Candidate[],
+  suggested: boolean,
+) {
+  const details = [
+    row.finishedAt && "finish date",
+    row.stars && "rating",
+    row.review && "review",
+  ].filter((detail): detail is string => !!detail);
+  const intro = results.some((b) => b.inLibrary)
+    ? "Already have the right book? Select “Keep my copy” to move on without changing your dates, rating or review."
+    : suggested
+      ? "Same title and author."
+      : "Check the title and author.";
+  if (results.every((b) => b.inLibrary)) return intro;
+  const extra = details.length ? ` with your ${new Intl.ListFormat("en").format(details)}` : "";
+  return `${intro} Select “Choose” to add a new book to My Books${extra}.`;
+}
+
 export const FailedRow: FC<{
   viewer?: string;
   row: ImportBookFailure;
   onSkip?: () => void;
+  onKeep: () => void;
   onSaving: (busy: boolean) => void;
   onResolved: (success: Extract<ImportRow, { success: true }>) => void;
-}> = ({ row, viewer, onResolved, onSaving, onSkip }) => {
+}> = ({ row, viewer, onResolved, onSaving, onSkip, onKeep }) => {
   // Save for later and table edits can change the parent while a search is running.
   const resolveLatest = useRef(onResolved);
   resolveLatest.current = onResolved;
@@ -438,17 +460,7 @@ export const FailedRow: FC<{
         ) : (
           <>
             <p role="status" className="text-sm text-muted-foreground">
-              {suggested && results[0]?.inLibrary
-                ? "This book is in My Books. We couldn’t confirm all the details. Open it to check, or leave it unchanged."
-                : suggested
-                  ? "Same title and author."
-                  : "Check the title and author."}{" "}
-              {(!suggested || !results[0]?.inLibrary) && (
-                <>
-                  <strong>Choose</strong> adds the book{row.review ? " and your review" : ""} to My
-                  Books.
-                </>
-              )}
+              {matchInstructions(row, results.slice(0, suggested ? 1 : limit), suggested)}
             </p>
             <ul className="space-y-2">
               {results.slice(0, suggested ? 1 : limit).map((b) => (
@@ -478,7 +490,17 @@ export const FailedRow: FC<{
                       </a>
                     </div>
                   </div>
-                  {!b.inLibrary && (
+                  {b.inLibrary ? (
+                    <button
+                      type="button"
+                      className="btn btn-outline min-h-11 shrink-0"
+                      aria-label={`Keep my copy of ${b.title} and move on`}
+                      disabled={saving}
+                      onClick={onKeep}
+                    >
+                      Keep my copy
+                    </button>
+                  ) : (
                     <button
                       type="button"
                       className="btn btn-primary min-h-11 shrink-0 sm:min-w-28"
@@ -820,6 +842,9 @@ export function readQueue(raw: string | null): { list: Pending[]; total: number 
       return empty;
     const total =
       Number.isSafeInteger(saved.total) && saved.total >= list.length ? saved.total : list.length;
+    for (const row of list) {
+      if (row.review) row.review = reviewText(row.review);
+    }
     return { list, total };
   } catch {
     return empty;
@@ -1078,7 +1103,7 @@ export const ImportTableApp: FC<{ viewer?: string }> = ({ viewer }) => {
   const skipCurrent = () => {
     if (!current || busy) return;
     if (remember) saveList(pending, position + 1);
-    goTo(position + 1, `Skipped ${current.title}. Nothing changed.`);
+    goTo(position + 1, `Skipped ${current.title} for now. It’s still on your list to match.`);
   };
   const leaveUnchanged = () => {
     if (!current || busy) return;
@@ -1224,6 +1249,7 @@ export const ImportTableApp: FC<{ viewer?: string }> = ({ viewer }) => {
                   ])}
                   row={current}
                   onSkip={skipCurrent}
+                  onKeep={leaveUnchanged}
                   onSaving={setBusy}
                   onResolved={(success) => {
                     if (success.alreadyExists && !success.reviewBackfilled) {

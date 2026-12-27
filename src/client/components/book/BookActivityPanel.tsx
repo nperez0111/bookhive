@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FC } from "hono/jsx/dom";
 
 import type { UserBookView } from "../../../core/userBookView";
 import { toDateInputValue } from "../../../lib/dateInput";
+import { reviewText } from "../../../lib/htmlToText";
 import { StarRating } from "../StarRating";
 import { useUserBook } from "./BookActionRow";
 import {
@@ -30,7 +31,7 @@ const str = (n: number | null | undefined) => (n === null || n === undefined ? "
 function draftFrom(view: UserBookView | null, numPages: number | null): Draft {
   const p = view?.bookProgress;
   return {
-    review: view?.review ?? "",
+    review: reviewText(view?.review ?? ""),
     currentPage: str(p?.currentPage),
     totalPages: str(p?.totalPages ?? numPages),
     currentChapter: str(p?.currentChapter),

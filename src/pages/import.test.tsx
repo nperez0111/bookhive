@@ -10,6 +10,8 @@ test("CSV input label contains instructions, with import code outside its access
   expect(label).toContain('id="import-file"');
   expect(label).toContain("Choose my book list");
   expect(html).toContain("Export Library");
+  expect(html).toContain("My Books → Import and export");
+  expect(html.split('id="goodreads-options"')[0]).toContain("leaves out start dates");
   expect(html).toContain("Downloads");
   expect(label).not.toContain("<script");
   expect(label).not.toContain("dispatchImportEvent");

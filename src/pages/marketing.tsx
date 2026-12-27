@@ -1,5 +1,6 @@
 import type { FC } from "hono/jsx";
 import { actorLinkId } from "./utils/actorLinkId";
+import { reviewText } from "../lib/htmlToText";
 import { formatDistanceToNow } from "date-fns";
 import type { ProfileViewDetailed } from "../types";
 import type { CommunityStats } from "../data/communityStats";
@@ -219,7 +220,7 @@ function RecentActivityCard({
                   )}
                   {activity.review && (
                     <p class="text-muted-foreground mt-1 line-clamp-2 text-sm">
-                      "{activity.review}"
+                      "{reviewText(activity.review)}"
                     </p>
                   )}
                   <div class="text-muted-foreground mt-1 text-xs">{timeAgo}</div>

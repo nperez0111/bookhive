@@ -12,6 +12,7 @@ import { normalizeBookMeta } from "../core/bookMeta";
 import { parseAuthors } from "../core/authors";
 import { hiveRatingToDisplayRating, starsToDisplayRating } from "../core/rating";
 import { toDateInputValue } from "../lib/dateInput";
+import { reviewText } from "../lib/htmlToText";
 import { loadGenresForHiveBook } from "../data/hiveBookGenres";
 import { hydrateUserBook } from "../core/bookProgress";
 import { toUserBookView } from "../core/userBookView";
@@ -666,13 +667,13 @@ export const BookInfo: FC<{
                       placeholder="What did you think of this book?"
                       name="review"
                     >
-                      {usersBook?.review || ""}
+                      {reviewText(usersBook?.review || "")}
                     </textarea>
                     <div
                       class="invisible col-start-1 row-start-1 overflow-hidden px-3 py-2 break-words whitespace-pre-wrap"
                       aria-hidden="true"
                     >
-                      {usersBook?.review || " "}
+                      {reviewText(usersBook?.review || " ")}
                     </div>
                   </div>
                 </div>

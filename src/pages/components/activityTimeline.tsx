@@ -1,5 +1,6 @@
 import { type FC } from "hono/jsx";
 import { actorLinkId } from "../utils/actorLinkId";
+import { reviewText } from "../../lib/htmlToText";
 import { format } from "date-fns";
 import { TimeAgo as Timestamp } from "./TimeAgo";
 
@@ -96,7 +97,9 @@ const SingleRow: FC<{ item: FeedItem; ctx: Ctx }> = ({ item, ctx }) => {
           <StarDisplay rating={starsToDisplayRating(book.stars) ?? 0} size="sm" class="mt-1 flex" />
         )}
         {book.review && (
-          <p class="text-muted-foreground mt-1 line-clamp-2 text-sm italic">“{book.review}”</p>
+          <p class="text-muted-foreground mt-1 line-clamp-2 text-sm italic">
+            “{reviewText(book.review)}”
+          </p>
         )}
         <Timestamp ts={item.ts} class="mt-1 block" />
       </div>
