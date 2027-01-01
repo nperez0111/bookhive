@@ -548,10 +548,21 @@ export const FailedRow: FC<{
 
 // --- Successfully imported books ---
 
+type SuccessfulRow = Extract<ImportRow, { success: true }>;
+type RowEdit = Partial<Pick<SuccessfulRow, "status" | "stars">>;
+
+/** Replace an optimistic edit with what was stored, unless the reader has edited it again. */
+export function settleRowEdit(row: SuccessfulRow, sent: RowEdit, stored: RowEdit): SuccessfulRow {
+  const next = { ...row };
+  if ("status" in sent && row.status === sent.status) next.status = stored.status;
+  if ("stars" in sent && row.stars === sent.stars) next.stars = stored.stars;
+  return next;
+}
+
 const SuccessRow: FC<{
-  row: Extract<ImportRow, { success: true }>;
-  onUpdate: (next: Partial<ImportRow>) => void;
-  onDelete: (hiveId: string) => void;
+  row: SuccessfulRow;
+  onUpdate: (next: RowEdit) => void;
+  onDelete: () => void;
 }> = ({ row, onUpdate, onDelete }) => {
   const { hiveId, title, authors, coverImage, stars, status } = row;
   return (
@@ -577,34 +588,17 @@ const SuccessRow: FC<{
         </a>
       </td>
       <td className="px-2 py-2">
-        <StatusSelect
-          status={status}
-          onChange={(nextStatus) => {
-            onUpdate({ status: nextStatus });
-            void updateBookApi(hiveId, { status: nextStatus });
-          }}
-        />
+        <StatusSelect status={status} onChange={(nextStatus) => onUpdate({ status: nextStatus })} />
       </td>
       <td
         className={
           stars ? "px-2 py-2 text-amber-800 dark:text-amber-400" : "px-2 py-2 text-muted-foreground"
         }
       >
-        <RatingSelect
-          stars={stars}
-          onChange={(rating) => {
-            onUpdate({ stars: rating });
-            void updateBookApi(hiveId, { stars: rating });
-          }}
-        />
+        <RatingSelect stars={stars} onChange={(rating) => onUpdate({ stars: rating })} />
       </td>
       <td className="pr-4 text-right [&_button:not(:hover,:focus-visible)]:text-muted-foreground">
-        <DeleteButton
-          onDelete={() => {
-            onDelete(hiveId);
-            void deleteBookApi(hiveId);
-          }}
-        />
+        <DeleteButton onDelete={onDelete} />
       </td>
     </tr>
   );
@@ -612,11 +606,7 @@ const SuccessRow: FC<{
 
 // --- Mobile card for success rows ---
 
-const SuccessCard: FC<{
-  row: Extract<ImportRow, { success: true }>;
-  onUpdate: (next: Partial<ImportRow>) => void;
-  onDelete: (hiveId: string) => void;
-}> = ({ row }) => {
+const SuccessCard: FC<{ row: SuccessfulRow }> = ({ row }) => {
   const { hiveId, title, authors, coverImage, stars, status } = row;
   return (
     <a
@@ -1030,13 +1020,32 @@ export const ImportTableApp: FC<{ viewer?: string }> = ({ viewer }) => {
     return () => window.removeEventListener("bookhive:import-event" as any, handler);
   }, []);
 
-  const updateRow = (hiveId: string, next: Partial<ImportRow>) => {
-    setRows((prev) =>
-      prev.map((r) => (r.success && r.hiveId === hiveId ? ({ ...r, ...next } as ImportRow) : r)),
-    );
+  const [saveError, setSaveError] = useState("");
+  const deleting = useRef(new Set<string>());
+  const mapRow = (hiveId: string, change: (row: SuccessfulRow) => SuccessfulRow) => {
+    setRows((prev) => prev.map((r) => (r.success && r.hiveId === hiveId ? change(r) : r)));
   };
-  const deleteRow = (hiveId: string) => {
-    setRows((prev) => prev.filter((r) => !(r.success && r.hiveId === hiveId)));
+  const updateRow = async (row: SuccessfulRow, sent: RowEdit) => {
+    setSaveError("");
+    mapRow(row.hiveId, (r) => ({ ...r, ...sent }));
+    const result = await updateBookApi(row.hiveId, sent);
+    const stored = result.ok && result.userBook ? result.userBook : row;
+    mapRow(row.hiveId, (r) =>
+      settleRowEdit(r, sent, {
+        status: stored.status ?? undefined,
+        stars: stored.stars ?? undefined,
+      }),
+    );
+    if (!result.ok) setSaveError(`Your change to ${row.title} could not be saved.`);
+  };
+  const deleteRow = async ({ hiveId, title }: SuccessfulRow) => {
+    if (deleting.current.has(hiveId)) return;
+    deleting.current.add(hiveId);
+    setSaveError("");
+    const result = await deleteBookApi(hiveId);
+    deleting.current.delete(hiveId);
+    if (result.ok) setRows((prev) => prev.filter((r) => !(r.success && r.hiveId === hiveId)));
+    else setSaveError(`${title} could not be removed.`);
   };
 
   const successRows = useMemo(
@@ -1473,6 +1482,11 @@ export const ImportTableApp: FC<{ viewer?: string }> = ({ viewer }) => {
               {successRows.length}
             </span>
           </h2>
+          {saveError && (
+            <p role="alert" className="px-5 pb-2 text-sm text-destructive">
+              {saveError}
+            </p>
+          )}
           {/* Desktop: table view */}
           <div className="hidden md:block max-h-[480px] overflow-y-auto">
             <table className="w-full table-fixed text-left [&_select]:border-0 [&_select]:bg-transparent [&_select]:pr-8 [&_select]:text-sm [&_select]:text-inherit [&_select]:shadow-none [&_select:hover]:bg-foreground/5 [&_option]:text-foreground [&_option]:bg-card">
@@ -1495,12 +1509,10 @@ export const ImportTableApp: FC<{ viewer?: string }> = ({ viewer }) => {
               <tbody>
                 {successRows.map((row) => (
                   <SuccessRow
-                    key={(row as any).hiveId}
+                    key={row.hiveId}
                     row={row}
-                    onUpdate={(next: Partial<ImportRow>) => {
-                      if (row.success) updateRow(row.hiveId, next);
-                    }}
-                    onDelete={(hiveId: string) => deleteRow(hiveId)}
+                    onUpdate={(next) => void updateRow(row, next)}
+                    onDelete={() => void deleteRow(row)}
                   />
                 ))}
               </tbody>
@@ -1509,14 +1521,7 @@ export const ImportTableApp: FC<{ viewer?: string }> = ({ viewer }) => {
           {/* Mobile: compact card list */}
           <div className="md:hidden max-h-[480px] overflow-y-auto">
             {successRows.map((row) => (
-              <SuccessCard
-                key={(row as any).hiveId}
-                row={row}
-                onUpdate={(next: Partial<ImportRow>) => {
-                  if (row.success) updateRow(row.hiveId, next);
-                }}
-                onDelete={(hiveId: string) => deleteRow(hiveId)}
-              />
+              <SuccessCard key={row.hiveId} row={row} />
             ))}
           </div>
         </section>

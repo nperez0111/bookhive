@@ -11,6 +11,7 @@ import {
   MatchingProgress,
   ProgressCard,
   progressAfterImportError,
+  settleRowEdit,
   type ProgressState,
 } from "./ImportTableApp";
 
@@ -237,4 +238,19 @@ test("per-book uploading errors preserve running progress", () => {
   expect(
     progressAfterImportError(saving, { event: "import-error", error: "One book failed" }),
   ).toBe(saving);
+});
+
+test("a saved edit follows the stored value, a refused one goes back, and a newer one stays", () => {
+  const row = {
+    success: true,
+    hiveId: "bk_emma",
+    title: "Emma",
+    authors: "Jane Austen",
+    status: "reading",
+    stars: 8,
+  } as Parameters<typeof settleRowEdit>[0];
+  const edited = { ...row, stars: 4 };
+  expect(settleRowEdit(edited, { stars: 4 }, { stars: 4 }).stars).toBe(4);
+  expect(settleRowEdit(edited, { stars: 4 }, row)).toEqual(row);
+  expect(settleRowEdit({ ...row, stars: 10 }, { stars: 4 }, row).stars).toBe(10);
 });
