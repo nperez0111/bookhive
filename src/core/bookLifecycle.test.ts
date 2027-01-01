@@ -55,6 +55,32 @@ describe("date anchoring", () => {
   });
 });
 
+describe("clearing", () => {
+  const finished = state({
+    status: FINISHED,
+    startedAt: "2026-03-01T12:00:00.000Z",
+    finishedAt: "2026-03-09T12:00:00.000Z",
+  });
+
+  it("clears an emptied date without stamping today or changing the status", () => {
+    expect(nextReadingState(finished, { finishedAt: "" }, { now })).toEqual({
+      ...finished,
+      finishedAt: null,
+    });
+    expect(nextReadingState(finished, { startedAt: "" }, { now })).toEqual({
+      ...finished,
+      startedAt: null,
+    });
+  });
+
+  it("clears an emptied status and keeps the dates", () => {
+    expect(nextReadingState(finished, { status: "" }, { now })).toEqual({
+      ...finished,
+      status: null,
+    });
+  });
+});
+
 describe("status inference", () => {
   it("infers Reading from a started date on an untracked or want-to-read book", () => {
     expect(nextReadingState(blank, { startedAt: "2026-03-01" }, { now }).status).toBe(READING);
