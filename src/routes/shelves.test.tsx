@@ -123,6 +123,8 @@ describe("ranked shelf ordering", () => {
     expect(html).not.toContain("Extra title 8");
     expect(html).toContain("Book 1");
     expect(html).toContain("Fallback author");
+    // Ten covers are wider than the card. Clip sideways only, so tooltips can still show above.
+    expect(html).toContain('class="flex gap-3 overflow-x-clip"');
   });
 
   it("edits only metadata, preserving ownership and missing-shelf responses", async () => {

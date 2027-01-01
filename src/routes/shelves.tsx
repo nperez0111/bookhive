@@ -654,7 +654,7 @@ export const ShelfCard: FC<{
       {description && <p class="text-sm text-muted-foreground line-clamp-2">{description}</p>}
 
       {previewCovers && previewCovers.length > 0 && (
-        <div class="flex gap-3 overflow-visible">
+        <div class="flex gap-3 overflow-x-clip">
           {previewCovers.map((item, i) => {
             const bookData: BookCardData = {
               hiveId: item.hiveId,
