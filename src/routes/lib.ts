@@ -271,6 +271,7 @@ export async function refetchBooks({ agent, ctx }: { agent: SessionClient; ctx: 
     });
 
     const promises: Promise<unknown>[] = [];
+    const removedUris = new Set<string>();
 
     Array.from(duplicatesByHiveId.values()).forEach((records) => {
       if (records.length > 1) {
@@ -283,6 +284,7 @@ export async function refetchBooks({ agent, ctx }: { agent: SessionClient; ctx: 
         );
 
         recordsToDelete.forEach((r) => {
+          removedUris.add(r.uri);
           const rkey = r.uri.split("/").pop()!;
           promises.push(
             agent.post("com.atproto.repo.deleteRecord", {
@@ -305,7 +307,8 @@ export async function refetchBooks({ agent, ctx }: { agent: SessionClient; ctx: 
     });
 
     const indexedAt = new Date().toISOString();
-    const rowsToUpsert = bookRecords.map((record) => {
+    const keptRecords = bookRecords.filter((record) => !removedUris.has(record.uri));
+    const rowsToUpsert = keptRecords.map((record) => {
       const book = record.value;
 
       // warmCatalogSearch owns the concurrency ceiling — it used to live at this

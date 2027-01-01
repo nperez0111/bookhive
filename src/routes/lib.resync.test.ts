@@ -529,3 +529,46 @@ describe("re-sync domain boundaries", () => {
     expect(await ctx.kv.get(`follows_sync:${did}`)).toBeNull();
   });
 });
+
+it("does not mirror the duplicate records it deletes", async () => {
+  const ctx = testContext({ db });
+  await ctx.kv.set("search:Twice", []);
+  await ctx.kv.setMeta("search:Twice", { timestamp: Date.now() });
+  const record = (rkey: string, createdAt: string) => ({
+    uri: `at://${did}/buzz.bookhive.book/${rkey}`,
+    cid: `cid-${rkey}`,
+    value: {
+      $type: "buzz.bookhive.book",
+      title: "Twice",
+      authors: "Author",
+      hiveId: "bk_a",
+      createdAt,
+      hiveBookUri: "at://did:plc:bookhive/buzz.bookhive.catalogBook/a",
+    },
+  });
+  const deleted: unknown[] = [];
+  await refetchBooks({
+    ctx,
+    agent: {
+      did,
+      get: async () => ({
+        ok: true,
+        data: {
+          records: [
+            record("newer", "2026-02-01T00:00:00.000Z"),
+            record("older", "2026-01-01T00:00:00.000Z"),
+          ],
+        },
+      }),
+      post: async (_method: string, { input }: { input: { rkey: string } }) => {
+        deleted.push(input.rkey);
+        return { ok: true, data: {} };
+      },
+    } as unknown as SessionClient,
+  });
+
+  expect(deleted).toEqual(["newer"]);
+  expect(await db.selectFrom("user_book").select("uri").execute()).toEqual([
+    { uri: `at://${did}/buzz.bookhive.book/older` },
+  ]);
+});
