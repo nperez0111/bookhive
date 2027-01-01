@@ -66,7 +66,7 @@ export function recordFromUserBook(userBook: UserBook): BookRecordValue | null {
     stars: userBook.stars ?? undefined,
     bookProgress: userBook.bookProgress ?? undefined,
     previousReads: userBook.previousReads ?? undefined,
-    // The merge defaults unset `owned` to true, so a column 0 must not make it false.
+    // Unset stays unset: a column 0 is no proof the reader said "not owned".
     owned: userBook.owned === 1 ? true : record.owned === undefined ? undefined : false,
   };
 }
