@@ -123,8 +123,10 @@ describe("ranked shelf ordering", () => {
     expect(html).not.toContain("Extra title 8");
     expect(html).toContain("Book 1");
     expect(html).toContain("Fallback author");
-    // The tenth cover shows only where ten fit, so the row never leaves its card.
-    expect(html).toContain("hidden @min-[908px]:block");
+    // Covers 2 to 10 each show only where that many fit, so the row never leaves its card.
+    expect(html).toContain('class="@container flex gap-3"');
+    const fits = [...html.matchAll(/hidden @min-\[([\d.]+)rem\]:block/g)].map((m) => Number(m[1]));
+    expect(fits).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => n * 5 + (n - 1) * 0.75));
   });
 
   it("edits only metadata, preserving ownership and missing-shelf responses", async () => {

@@ -636,20 +636,21 @@ const ShelvesListPage: FC<{
 };
 
 /**
- * The nth preview shows only if n covers fit the row (n * 80px + (n - 1) * 12px gaps). The rest are
- * `display: none`, so they leave the tab order, and nothing is clipped, so tooltips stay whole.
+ * The nth preview shows only if n covers fit the row: n * 5rem (`w-20`) + (n - 1) * 0.75rem (`gap-3`).
+ * In rem, so it still holds with enlarged text. The rest are `display: none`, so they leave the tab
+ * order, and nothing is clipped, so tooltips stay whole.
  */
 const PREVIEW_FITS = [
   "",
-  "",
-  "hidden @min-[264px]:block",
-  "hidden @min-[356px]:block",
-  "hidden @min-[448px]:block",
-  "hidden @min-[540px]:block",
-  "hidden @min-[632px]:block",
-  "hidden @min-[724px]:block",
-  "hidden @min-[816px]:block",
-  "hidden @min-[908px]:block",
+  "hidden @min-[10.75rem]:block",
+  "hidden @min-[16.5rem]:block",
+  "hidden @min-[22.25rem]:block",
+  "hidden @min-[28rem]:block",
+  "hidden @min-[33.75rem]:block",
+  "hidden @min-[39.5rem]:block",
+  "hidden @min-[45.25rem]:block",
+  "hidden @min-[51rem]:block",
+  "hidden @min-[56.75rem]:block",
 ];
 
 export const ShelfCard: FC<{
@@ -683,7 +684,7 @@ export const ShelfCard: FC<{
             };
 
             return (
-              <div key={i} class={`w-20 shrink-0 ${PREVIEW_FITS[i] ?? "hidden"}`}>
+              <div key={i} class={`w-20 max-w-full shrink-0 ${PREVIEW_FITS[i] ?? "hidden"}`}>
                 <BookCard variant="dense" book={bookData} />
               </div>
             );
