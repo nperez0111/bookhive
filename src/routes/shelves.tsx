@@ -635,6 +635,23 @@ const ShelvesListPage: FC<{
   );
 };
 
+/**
+ * The nth preview shows only if n covers fit the row (n * 80px + (n - 1) * 12px gaps). The rest are
+ * `display: none`, so they leave the tab order, and nothing is clipped, so tooltips stay whole.
+ */
+const PREVIEW_FITS = [
+  "",
+  "",
+  "hidden @min-[264px]:block",
+  "hidden @min-[356px]:block",
+  "hidden @min-[448px]:block",
+  "hidden @min-[540px]:block",
+  "hidden @min-[632px]:block",
+  "hidden @min-[724px]:block",
+  "hidden @min-[816px]:block",
+  "hidden @min-[908px]:block",
+];
+
 export const ShelfCard: FC<{
   name: string;
   description: string | null;
@@ -654,7 +671,7 @@ export const ShelfCard: FC<{
       {description && <p class="text-sm text-muted-foreground line-clamp-2">{description}</p>}
 
       {previewCovers && previewCovers.length > 0 && (
-        <div class="flex gap-3 overflow-x-clip">
+        <div class="@container flex gap-3">
           {previewCovers.map((item, i) => {
             const bookData: BookCardData = {
               hiveId: item.hiveId,
@@ -666,7 +683,7 @@ export const ShelfCard: FC<{
             };
 
             return (
-              <div key={i} class="w-20 shrink-0">
+              <div key={i} class={`w-20 shrink-0 ${PREVIEW_FITS[i] ?? "hidden"}`}>
                 <BookCard variant="dense" book={bookData} />
               </div>
             );
