@@ -1,5 +1,4 @@
 import type { FC } from "hono/jsx";
-import { raw } from "hono/html";
 
 const STAR_PATH =
   "M9.53 16.93a1 1 0 0 1-1.45-1.05l.47-2.76-2-1.95a1 1 0 0 1 .55-1.7l2.77-.4 1.23-2.51a1 1 0 0 1 1.8 0l1.23 2.5 2.77.4a1 1 0 0 1 .55 1.71l-2 1.95.47 2.76a1 1 0 0 1-1.45 1.05L12 15.63l-2.47 1.3z";
@@ -42,9 +41,10 @@ function starGlyphs(rating: number, size: "sm" | "md") {
 
 // Exactly 22 request-independent strings; never memoize arbitrary ratings/classes
 // or reuse JSX nodes (which can carry render-context state).
+// `dangerouslySetInnerHTML`, not `raw()`: the DOM renderer throws on a `raw()` child.
 const COMMON_GLYPHS = {
-  sm: Array.from({ length: 11 }, (_, i) => starGlyphs(i / 2, "sm").toString()),
-  md: Array.from({ length: 11 }, (_, i) => starGlyphs(i / 2, "md").toString()),
+  sm: Array.from({ length: 11 }, (_, i) => ({ __html: starGlyphs(i / 2, "sm").toString() })),
+  md: Array.from({ length: 11 }, (_, i) => ({ __html: starGlyphs(i / 2, "md").toString() })),
 };
 
 /** Rating in 1-5 scale (e.g. stars/2 from backend). Renders 5 stars with partial fill. */
@@ -58,11 +58,8 @@ export const StarDisplay: FC<{
     (size === "sm" || size === "md") && Number.isInteger(index) && index >= 0 && index <= 10
       ? COMMON_GLYPHS[size][index]
       : undefined;
-  return (
-    <div class={className ?? ""}>
-      {common === undefined ? starGlyphs(rating, size) : raw(common)}
-    </div>
-  );
+  if (common) return <div class={className ?? ""} dangerouslySetInnerHTML={common} />;
+  return <div class={className ?? ""}>{starGlyphs(rating, size)}</div>;
 };
 
 /** Simple star count (e.g. "★ ★ ★" or numeric). For inline text. */

@@ -296,7 +296,9 @@ another. All live in `src/pages/components/` and are the only correct source for
   clipping; do not replace the rating scale or remove book content to reduce page size.
   Common half-step ratings (0–5) in the two sizes use exactly 22 pre-rendered glyph strings to
   avoid reconstructing identical SVG trees on every card. Only trusted, internally generated
-  glyph markup is marked raw; the outer custom class still goes through JSX escaping. Arbitrary
+  glyph markup is marked raw; the outer custom class still goes through JSX escaping. It is set
+  with `dangerouslySetInnerHTML` because `LibraryTable` also renders it in the browser, where a
+  `raw()` child throws and leaves the whole island unmounted. Arbitrary
   fractions/nonfinite/out-of-range ratings keep the same rendering fallback. Never grow this
   into a user-props/page cache or retain shared JSX nodes with render-context state.
 
