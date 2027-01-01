@@ -56,9 +56,15 @@ export const LibraryImport: FC<{ viewer?: string }> = ({ viewer }) => {
               >
                 Open Goodreads in a new tab
               </a>{" "}
-              and sign in. Select <strong>Export Library</strong>. Wait for a link called{" "}
-              <strong>goodreads_library_export.csv</strong> to appear. Select that link to download
-              your list, then come back here.
+              and sign in. Select <strong>Export Library</strong>. If you’re starting from the
+              Goodreads home page, go to <strong>My Books → Import and export</strong> first. Wait
+              for a link called <strong>goodreads_library_export.csv</strong> to appear. Select that
+              link to download your list, then come back here.
+            </p>
+            <p class="mt-3">
+              <strong>Reading dates:</strong> We use Date Read as your finish date when it’s
+              available. Goodreads leaves out start dates and individual reread dates. Date Added is
+              when you shelved the book. You can fill in missing dates in My Books.
             </p>
             <details id="goodreads-options" class="mt-2">
               <summary class="cursor-pointer py-3 font-medium underline">
@@ -67,8 +73,7 @@ export const LibraryImport: FC<{ viewer?: string }> = ({ viewer }) => {
               <p>
                 Leave the box below unchecked to keep your ratings and reviews. We can still fill
                 missing reviews and correct reading statuses and dates affected by an earlier
-                import. Goodreads includes the finish date (Date Read), but leaves out start dates
-                and individual reread dates. Date Added is when you shelved the book.
+                import.
               </p>
               <label class="mt-4 flex min-h-10 cursor-pointer items-start gap-3">
                 <input

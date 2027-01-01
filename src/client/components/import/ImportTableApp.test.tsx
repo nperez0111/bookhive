@@ -5,6 +5,7 @@ import {
   alreadySaved,
   ImportOutcome,
   importAction,
+  matchInstructions,
   rankMatches,
   readQueue,
   MatchingProgress,
@@ -31,6 +32,20 @@ test("suggest only a single title and author match, never a guide or an arbitrar
     exactCount: 1,
   });
   expect(rankMatches(miss, [guide, book, { ...book, id: "another" }]).exactCount).toBe(2);
+});
+
+test("matching distinguishes keeping a copy from adding the available details", () => {
+  const saved = { id: "saved", title: "Emma", authors: "Jane Austen", inLibrary: true };
+  const other = { ...saved, id: "other", inLibrary: false };
+  const prompt = matchInstructions(
+    { ...miss, stars: 8, finishedAt: "2011-12-28", review: "Good" },
+    [saved, other],
+    false,
+  );
+  expect(prompt).toContain("Keep my copy");
+  expect(prompt).toContain("finish date, rating, and review");
+  expect(matchInstructions(miss, [saved], false)).not.toContain("Choose");
+  expect(matchInstructions(miss, [other], true)).not.toContain("finish date");
 });
 
 test("Tribe of Mentors already on Want to Read resolves without choosing a summary", () => {
@@ -88,7 +103,13 @@ test("only safe rows offer matching or a revision-checked review", () => {
 test("start searching the active book immediately, never search inspection or review rows", () => {
   const render = (row: Parameters<typeof importAction>[0]) =>
     renderToString(
-      <FailedRow row={row} onSaving={() => {}} onResolved={() => {}} onSkip={() => {}} />,
+      <FailedRow
+        row={row}
+        onKeep={() => {}}
+        onSaving={() => {}}
+        onResolved={() => {}}
+        onSkip={() => {}}
+      />,
     );
   expect(render(miss)).toContain("Searching…");
   expect(render(miss)).not.toContain("Find this book");
@@ -102,6 +123,9 @@ test("start searching the active book immediately, never search inspection or re
 
 test("resume preserves the next book, skipped rows, and review-only safeguards", () => {
   const queue = [conflict, { ...conflict, reviewCid: "revision" }, miss];
+  expect(
+    readQueue(JSON.stringify([{ ...miss, review: "First<br/><br/>Last" }])).list[0]?.review,
+  ).toBe("First\n\nLast");
   expect(readQueue(JSON.stringify(queue))).toEqual({ list: queue, total: 3 });
   expect(readQueue(JSON.stringify({ list: queue, total: 20 }))).toEqual({ list: queue, total: 20 });
   expect(readQueue(JSON.stringify({ list: queue, total: 1 })).total).toBe(3);

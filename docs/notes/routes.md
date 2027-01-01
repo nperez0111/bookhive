@@ -93,6 +93,9 @@ Goodreads calendar dates use noon UTC regardless of the worker timezone. Date Re
 the finish date; Date Added is never a substitute for a start or finish. The hydrated web
 date inputs display automatic timestamps in local time, preserving exact noon and midnight
 UTC as calendar dates for current and legacy imports.
+The Goodreads parser converts My Review markup to plain text before matching or writing.
+The web review editor and resumed queues also handle older HTML reviews. Opening the
+editor does not rewrite a record; default imports still preserve nonblank reviews.
 Goodreads columns are mapped by header: removing Average Rating shifted My Review into
 Exclusive Shelf and Date Added into Date Read in the original positional parser.
 Malformed row widths or missing titles/authors abort the counting pass before any writes.
@@ -136,7 +139,8 @@ the remaining list as their total. When matching ends, replace the meter with th
 counts of new, existing and deliberately unchanged books. A resumed queue only
 reports outcomes since the reader returned.
 Restore in saved order (current first), never
-replay writes on load. Skip keeps a row; leaving it out removes it. Successful writes
+replay writes on load. Skip keeps a row; leaving it out removes it. “Keep my copy”
+removes the pending row as unchanged without writing to the existing book. Successful writes
 remove resolved rows and invalidate sibling review revisions. Clearing or finishing
 removes the saved list. Sign-out does not erase it; account scoping prevents accidental
 cross-account display, not access by someone with local browser storage access.

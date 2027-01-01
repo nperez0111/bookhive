@@ -9,6 +9,17 @@ import { HARDCOVER_CSV } from "../workers/import/__fixtures__/hardcover-csv";
 
 describe("CSV Parsers", () => {
   describe("Goodreads CSV Parser", () => {
+    it("keeps paragraph breaks and the link text in Goodreads reviews", async () => {
+      const csv = `Book Id,Title,Author,My Review,Private Notes
+1,Title,Author,"A <i>great</i> book.<br /><br>2 < 3 &amp; 5 > 4. <a href='https://example.org'>Notes</a><blockquote>Quote</blockquote>End",secret`;
+      const { value } = await new Blob([csv])
+        .stream()
+        .pipeThrough(getGoodreadsCsvParser())
+        .getReader()
+        .read();
+      expect(value?.myReview).toBe("A great book.\n\n2 < 3 & 5 > 4. Notes\nQuote\nEnd");
+    });
+
     it("keeps reviews separate from private notes when Goodreads changes columns", async () => {
       const csv = `\uFEFFBook Id,Title,Author,Private Notes,New Column,My Review,Exclusive Shelf
 123,Example,Writer,secret,extra,"First line,

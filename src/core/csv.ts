@@ -4,6 +4,7 @@ import { isValid, parseISO } from "date-fns";
 import { BOOK_STATUS, type BookStatus } from "../constants";
 import { displayRatingToStars } from "./rating";
 import { dateInputToISO } from "../lib/dateInput";
+import { reviewText } from "../lib/htmlToText";
 
 /** Validate the header before permissive row parsers can silently skip every row. */
 export function csvHeaderProblem(
@@ -260,6 +261,8 @@ export function getGoodreadsCsvParser() {
       switch (column) {
         case "bookId":
           return value;
+        case "myReview":
+          return reviewText(value);
         case "myRating":
           // A malformed rating must never be treated as an instruction to erase one.
           if (!/^(?:[0-4](?:\.\d+)?|5(?:\.0+)?)$/.test(value)) return NaN;
