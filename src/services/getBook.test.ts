@@ -8,13 +8,20 @@ import type { BookUtilContext } from "../context";
 import { FINISHED, READING, WANTTOREAD } from "../constants";
 import type { Database } from "../db";
 import type { BookRecordValue, HiveId } from "../types";
-import { getBookRecord, getUserBook, updateBookRecord, updateBookRecords } from "./getBook";
+import {
+  getBookRecord,
+  getUserBook,
+  updateBookRecord,
+  updateBookRecords,
+  withBookLock,
+} from "./getBook";
 import { UnconfirmedBookBatch } from "./bookRecordWrite";
 import { completeUserBookRecord } from "./userBookFollowUp";
 import * as followUpModule from "./userBookFollowUp";
 import { recordFromUserBook } from "./userBookStore";
 import { toUserBookView } from "../core/userBookView";
 import { createTestDb } from "../test/db";
+import sqliteKv from "../sqlite-kv";
 import { LABEL, userBookFollowUpTotal } from "../metrics";
 import { enqueuePdsWrite } from "../data/syncWriteQueue";
 import { bridgeProgressToUserBook } from "../data/syncBridge";
@@ -117,6 +124,29 @@ function coverServer() {
       ),
   });
 }
+
+describe("withBookLock", () => {
+  it("lets one reader save two books at once but refuses a second write to the same book", async () => {
+    const kv = createStorage({ driver: sqliteKv({ table: "book_lock", location: ":memory:" }) });
+    const started = Promise.withResolvers<void>();
+    const { promise: saved, resolve: finish } = Promise.withResolvers<string>();
+    const first = withBookLock(kv, DID, HIVE_ID, () => {
+      started.resolve();
+      return saved;
+    });
+    await started.promise;
+
+    expect(await withBookLock(kv, DID, "bk_emma" as HiveId, async () => "saved")).toEqual({
+      locked: false,
+      value: "saved",
+    });
+    expect((await withBookLock(kv, DID, HIVE_ID, async () => "saved")).locked).toBe(true);
+
+    finish("saved");
+    expect((await first).locked).toBe(false);
+    expect((await withBookLock(kv, DID, HIVE_ID, async () => "saved")).locked).toBe(false);
+  });
+});
 
 describe("updateBookRecord", () => {
   let db: Database;
