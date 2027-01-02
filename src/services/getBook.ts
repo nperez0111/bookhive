@@ -150,7 +150,7 @@ function buildBookRecord({
           ? updates.bookProgress
           : originalBook?.bookProgress,
     // Default to owned when first adding a book to library
-    owned: updates.owned ?? originalBook?.owned ?? true,
+    owned: updates.owned ?? (originalBook ? originalBook.owned : true),
     // The shared lookup can describe a different edition of the same work.
     identifiers:
       originalBook?.identifiers ??

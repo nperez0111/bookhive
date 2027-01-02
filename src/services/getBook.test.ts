@@ -1079,6 +1079,30 @@ describe("updateBookRecord", () => {
     expect(book.status).toBe(READING);
   });
 
+  it("defaults to owned only when adding, never when editing a record without the field", async () => {
+    const original = baseRecord({ owned: undefined });
+    const { agent, pds } = fakePds({ value: original, cid: "cid0" });
+    await seedRow(original, "cid0", { owned: 0 });
+
+    const { userBook } = await updateBookRecord({
+      ctx,
+      agent,
+      hiveId: HIVE_ID,
+      updates: { stars: 8 },
+    });
+    expect(userBook.owned).toBe(0);
+    expect(pds.record?.value.owned).toBeUndefined();
+
+    await db.deleteFrom("user_book").execute();
+    const added = await updateBookRecord({
+      ctx,
+      agent: fakePds().agent,
+      hiveId: HIVE_ID,
+      updates: { stars: 8 },
+    });
+    expect(added.userBook.owned).toBe(1);
+  });
+
   it("refuses to create over an existing rkey when the record cannot be read", async () => {
     // Pre-025 row (no stored record) whose record the PDS will not give us.
     const { agent, names } = fakePds();
