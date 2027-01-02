@@ -945,6 +945,38 @@ describe("updateBookRecord", () => {
     }
   });
 
+  it("clears each field sent empty and keeps the ones left out", async () => {
+    const filled = {
+      status: FINISHED,
+      startedAt: "2026-03-01T12:00:00.000Z",
+      finishedAt: "2026-03-09T12:00:00.000Z",
+      review: "Good.",
+      stars: 8,
+    };
+    for (const [field, empty] of Object.entries({
+      status: "",
+      startedAt: "",
+      finishedAt: "",
+      review: "",
+      stars: 0,
+    })) {
+      const original = baseRecord(filled);
+      const { agent, pds } = fakePds({ value: original, cid: "cid0" });
+      await db.deleteFrom("user_book").execute();
+      await seedRow(original, "cid0", filled);
+
+      await updateBookRecord({ ctx, agent, hiveId: HIVE_ID, updates: { [field]: empty } });
+
+      const row = await getUserBook({ ctx, agent, hiveId: HIVE_ID });
+      for (const [key, value] of Object.entries(filled)) {
+        expect(row?.[key as keyof typeof filled]).toBe(key === field ? null : (value as never));
+        expect(pds.record?.value[key as keyof typeof filled]).toBe(
+          key === field ? undefined : (value as never),
+        );
+      }
+    }
+  });
+
   it("keeps the start date when a partial update touches a book already Reading", async () => {
     // The common case: a rating or review save carries no dates at all.
     const original = baseRecord({ status: READING, startedAt: "2026-03-01T09:00:00.000Z" });

@@ -22,8 +22,8 @@ export type ReadingState = {
 };
 
 /**
- * What this write asserts. `undefined` means "this payload says nothing about
- * it" — which is not the same as clearing it. The island posts only what
+ * What this write asserts. `""` clears a field. `undefined` means "this payload
+ * says nothing about it", which is not the same. The island posts only what
  * changed, so reading a missing status as "none" is what used to downgrade a
  * finished book to Reading on a date edit.
  */
@@ -94,8 +94,8 @@ export function nextReadingState(
     status = BOOK_STATUS.FINISHED;
   }
 
-  let startedAt = startedInput ?? existing.startedAt;
-  let finishedAt = finishedInput ?? existing.finishedAt;
+  let startedAt = startedInput ?? (write.startedAt === "" ? null : existing.startedAt);
+  let finishedAt = finishedInput ?? (write.finishedAt === "" ? null : existing.finishedAt);
 
   // Stamp only when a book *enters* a status, not whenever it is in one.
   const alreadyReading = existing.status === BOOK_STATUS.READING && !!existing.startedAt;
@@ -109,7 +109,7 @@ export function nextReadingState(
   }
 
   return {
-    status: status ?? existing.status,
+    status: status === null ? existing.status : status || null,
     startedAt,
     finishedAt,
     previousReads: existing.previousReads,

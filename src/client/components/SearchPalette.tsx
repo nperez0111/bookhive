@@ -194,7 +194,7 @@ export const SearchPalette: FC<{
     const previous = statusMap[hiveId] ?? null;
     setStatusMap((m) => ({ ...m, [hiveId]: status === previous ? null : status }));
     setStatusPending((p) => ({ ...p, [hiveId]: true }));
-    const res = await writeBook(hiveId, { status: status === previous ? null : status });
+    const res = await writeBook(hiveId, { status: status === previous ? "" : status });
     if (!res.ok) setStatusMap((m) => ({ ...m, [hiveId]: previous }));
     setStatusPending((p) => ({ ...p, [hiveId]: false }));
   };

@@ -128,11 +128,12 @@ function buildBookRecord({
     // Always prefer new values (including auto-inferred status)
     status: finalStatus,
     // `nextReadingState` already resolved these against the record, including
-    // the re-read clear — `null` means cleared, not "fall back to the original".
+    // the clears — `null` means cleared, not "fall back to the original".
     startedAt: transition.startedAt ?? undefined,
     finishedAt: transition.finishedAt ?? undefined,
-    review: updates.review || originalBook?.review,
-    stars: updates.stars || originalBook?.stars,
+    // An empty review or zero stars clears; an absent one keeps the original.
+    review: (updates.review ?? originalBook?.review) || undefined,
+    stars: (updates.stars ?? originalBook?.stars) || undefined,
     // When marking as finished, preserve progress but set to 100%
     bookProgress:
       finalStatus === BOOK_STATUS.FINISHED

@@ -160,7 +160,7 @@ export const BookActivityPanel: FC<{ store: UserBookStore; props: BookActionsPro
     const sentValues = { ...draft };
     void store.update(fields, { explicitSave: true }).then((ok) => {
       if (!ok) return;
-      // Re-sync sent fields from what was actually stored — an emptied review or date is not a clear, and a field edited again mid-flight keeps its dirty flag.
+      // Re-sync sent fields from what was actually stored — a field edited again mid-flight keeps its dirty flag.
       const confirmedNow = store.getSnapshot().confirmed;
       const fresh = draftFrom(confirmedNow, props.numPages);
       const stillAsSent = (key: keyof Draft) =>
@@ -202,7 +202,7 @@ export const BookActivityPanel: FC<{ store: UserBookStore; props: BookActionsPro
               <StarRating
                 initialRating={view?.stars ?? 0}
                 onChange={(stars) => {
-                  // The server reads 0 as "leave the rating alone".
+                  // 0 would clear the rating; here it only means a click that missed the stars.
                   if (!stars) return;
                   void store.update({ stars });
                 }}

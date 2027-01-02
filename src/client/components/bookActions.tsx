@@ -99,11 +99,22 @@ export { toDateInputValue as toDateValue } from "../../lib/dateInput";
 export const DateInput: FC<{
   value: string | null;
   onChange: (val: string) => void;
-}> = ({ value, onChange }) => (
-  <input
-    type="date"
-    className="focus-ring min-h-10 min-w-0 w-full rounded-md border border-border bg-card px-2 py-1 text-xs tabular-nums text-foreground shadow-sm"
-    value={toDateInputValue(value)}
-    onChange={(e) => onChange((e.target as HTMLInputElement).value)}
-  />
-);
+}> = ({ value, onChange }) => {
+  const stored = toDateInputValue(value);
+  return (
+    <input
+      type="date"
+      className="focus-ring min-h-10 min-w-0 w-full rounded-md border border-border bg-card px-2 py-1 text-xs tabular-nums text-foreground shadow-sm"
+      value={stored}
+      // Typing a date passes through other valid dates, so save once editing ends.
+      onBlur={(e) => {
+        const input = e.target as HTMLInputElement;
+        if (input.validity.badInput) input.value = stored;
+        else if (input.value !== stored) onChange(input.value);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
+    />
+  );
+};

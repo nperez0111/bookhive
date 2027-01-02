@@ -134,9 +134,9 @@ describe("applyOptimistic", () => {
     expect(next.finishedAt).not.toBe("2020-02-01T00:00:00.000Z");
   });
 
-  it("cannot clear a review with an empty string (matches the server)", () => {
+  it("clears a review with an empty string (matches the server)", () => {
     const next = applyOptimistic(view({ review: "Good." }), { review: "" }, props);
-    expect(next.review).toBe("Good.");
+    expect(next.review).toBeNull();
   });
 });
 

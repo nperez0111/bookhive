@@ -27,9 +27,12 @@ export type BookProgressFields = {
 
 /** What `/api/update-book` accepts, minus `hiveId`. */
 export type UpdateFields = {
+  /** "" clears. */
   status?: string;
   owned?: boolean;
+  /** 0 clears. */
   stars?: number;
+  /** "" clears. */
   review?: string;
   /** YYYY-MM-DD or "" to clear. */
   startedAt?: string;
@@ -93,7 +96,7 @@ export function applyOptimistic(
 
   if (fields.owned !== undefined) next.owned = fields.owned;
   if (fields.stars !== undefined) next.stars = fields.stars || null;
-  if (fields.review !== undefined) next.review = fields.review || base.review;
+  if (fields.review !== undefined) next.review = fields.review || null;
   if (fields.bookProgress !== undefined) {
     next.bookProgress = fields.bookProgress ? { ...fields.bookProgress, updatedAt: now() } : null;
   }
