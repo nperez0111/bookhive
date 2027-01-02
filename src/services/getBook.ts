@@ -38,8 +38,9 @@ export { getBookRecord } from "./bookRecordWrite";
 const BOOK_LOCK_TTL_MS = 60_000;
 
 /**
- * Serialize a DID's book writes against each other. Both write adapters must
- * set and check this lock — it protects nothing if only one of them checks.
+ * Serialize a DID's writes to one book against each other. Both write adapters
+ * must set and check this lock — it protects nothing if only one of them checks.
+ * Per book, because My Books and the import table save several books at once.
  *
  * Returns a discriminated result rather than throwing, because the two adapters
  * answer differently — a 429 error page for the form, a JSON body for the API.
@@ -54,7 +55,7 @@ export async function withBookLock<T>(
   hiveId: HiveId,
   fn: () => Promise<T>,
 ): Promise<{ locked: true; heldBy: unknown } | { locked: false; value: T }> {
-  const key = "book_lock:" + did;
+  const key = `book_lock:${did}:${hiveId}`;
 
   const meta = await kv.getMeta(key);
   if (meta?.mtime) {

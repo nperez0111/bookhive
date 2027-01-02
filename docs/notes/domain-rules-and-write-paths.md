@@ -77,6 +77,8 @@ form adapters can still redirect and the JSON adapters can report a rejected wri
 - **The `book_lock` is enforced by the core, checked by the client.** `withBookLock`
   (`services/getBook.ts`) owns check-then-set-then-release and returns `{locked}` rather than
   throwing (adapters answer differently: an error page for the form, a JSON 429 for the API route).
+  It is keyed by reader **and** book: clients serialize per book and save different books in
+  parallel, which a reader-wide lock refuses.
   Only `POST /books/` used to check it, so a 429 could only ever be produced on the path nobody
   uses. On the client, `bookApi.ts` is the one write helper (`bookActions.updateBook`, used by
   `LibraryTable` and the import table for every status/rating/date/delete write) — it used to be
