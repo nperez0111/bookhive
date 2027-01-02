@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { render as renderToDom } from "hono/jsx/dom";
 import { StarDisplay } from "./StarDisplay";
 
 function render(rating: number, size: "sm" | "md" = "md") {
@@ -105,5 +106,34 @@ describe("StarDisplay compact SVG layers", () => {
     expect(render(-1)).toBe(render(0));
     expect(render(7)).toBe(render(5));
     expect(render(0)).toContain('class="relative inline-flex w-6"');
+  });
+
+  test("renders inside a hydrated island", () => {
+    class FakeElement {
+      innerHTML = "";
+      parentNode: FakeElement | null = null;
+      childNodes: FakeElement[] = [];
+      setAttribute() {}
+      appendChild(child: FakeElement) {
+        child.parentNode = this;
+        this.childNodes.push(child);
+      }
+      replaceChildren(fragment: FakeElement) {
+        this.childNodes = fragment.childNodes;
+      }
+    }
+    const globals = globalThis as unknown as Record<string, unknown>;
+    const { document: realDocument } = globals;
+    globals["document"] = {
+      createDocumentFragment: () => new FakeElement(),
+      createElement: () => new FakeElement(),
+    };
+    try {
+      const mount = new FakeElement();
+      renderToDom(<StarDisplay rating={4} />, mount as unknown as HTMLElement);
+      expect(mount.childNodes[0]?.innerHTML.match(/<svg /g)).toHaveLength(5);
+    } finally {
+      globals["document"] = realDocument;
+    }
   });
 });
